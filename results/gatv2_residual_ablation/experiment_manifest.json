@@ -1,0 +1,52 @@
+{
+  "model": "gatv2",
+  "residual": true,
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.8.0+cu128",
+  "torch_geometric": "2.8.1",
+  "seeds": [
+    42,
+    123,
+    456,
+    789,
+    1024
+  ],
+  "datasets": [
+    "amazon-computers",
+    "wikics",
+    "roman-empire"
+  ],
+  "splits": {
+    "amazon-computers": "60/20/20 stratified, random_state=42",
+    "wikics": "official split 0",
+    "roman-empire": "official split 0"
+  },
+  "max_epochs": 500,
+  "patience": 50,
+  "early_stopping_metric": "validation accuracy",
+  "hyperparameters": {
+    "roman-empire": {
+      "lr": 0.01,
+      "weight_decay": 0.0,
+      "dropout": 0.3,
+      "hidden_channels": 64,
+      "residual": true
+    },
+    "wikics": {
+      "lr": 0.01,
+      "weight_decay": 0.0005,
+      "dropout": 0.5,
+      "hidden_channels": 64,
+      "residual": true
+    },
+    "amazon-computers": {
+      "lr": 0.001,
+      "weight_decay": 0.0,
+      "dropout": 0.3,
+      "hidden_channels": 64,
+      "residual": true
+    }
+  },
+  "baseline": "results/tables/benchmark_per_seed.csv (same selected hyperparameters)"
+}

@@ -1,0 +1,4 @@
+model,seed,test_nodes,accuracy,macro_f1,checkpoint
+GATv2 (residual),42,5666,0.766854924,0.711421435,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_42.pt
+GraphSAGE,42,5666,0.779209319,0.705623646,results/models/roman-empire/graphsage/seed_42.pt
+Polynormer,42,5666,0.881221320,0.847600416,results/models/roman-empire/polynormer/seed_42.pt

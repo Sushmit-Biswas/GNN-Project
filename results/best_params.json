@@ -1,83 +1,83 @@
 {
   "amazon-computers": {
     "gatv2": {
-      "lr": 0.005,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "lr": 0.001,
+      "weight_decay": 0.0,
+      "dropout": 0.3,
+      "hidden_channels": 64
     },
     "graphsage": {
-      "lr": 0.01,
+      "lr": 0.001,
       "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
-    },
-    "h2gcn": {
-      "lr": 0.005,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
     "mlp": {
       "lr": 0.005,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "weight_decay": 0.0,
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
-    "random": {}
+    "random": {},
+    "polynormer": {
+      "lr": 0.001,
+      "weight_decay": 0.0005,
+      "dropout": 0.3,
+      "hidden_channels": 128
+    }
   },
   "wikics": {
     "gatv2": {
-      "lr": 0.005,
+      "lr": 0.01,
       "weight_decay": 0.0005,
       "dropout": 0.5,
-      "hidden_channels": 32
+      "hidden_channels": 64
     },
     "graphsage": {
       "lr": 0.005,
       "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
-    },
-    "h2gcn": {
-      "lr": 0.01,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
     "mlp": {
       "lr": 0.005,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "weight_decay": 0.0,
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
-    "random": {}
+    "random": {},
+    "polynormer": {
+      "lr": 0.001,
+      "weight_decay": 0.0005,
+      "dropout": 0.3,
+      "hidden_channels": 128
+    }
   },
   "roman-empire": {
     "gatv2": {
       "lr": 0.01,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "weight_decay": 0.0,
+      "dropout": 0.3,
+      "hidden_channels": 64
     },
     "graphsage": {
       "lr": 0.01,
       "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
-    },
-    "h2gcn": {
-      "lr": 0.01,
-      "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
     "mlp": {
       "lr": 0.01,
       "weight_decay": 0.0005,
-      "dropout": 0.5,
-      "hidden_channels": 32
+      "dropout": 0.7,
+      "hidden_channels": 128
     },
-    "random": {}
+    "random": {},
+    "polynormer": {
+      "lr": 0.005,
+      "weight_decay": 0.0005,
+      "dropout": 0.3,
+      "hidden_channels": 128
+    }
   }
 }

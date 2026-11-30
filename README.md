@@ -12,7 +12,7 @@ Team: **Sushmit Biswas**, **Anurag Rao**, **Yashwant Reddy**, **Bhavesh Malleped
 
 This project investigates how **Graph Neural Network architectures** perform across datasets spanning the **homophily spectrum** — from high homophily (neighbors share labels) to extreme heterophily (neighbors differ).
 
-> _Hypothesis: Standard GNNs (like GATv2) excel on homophilic graphs but degrade on heterophilic graphs, where architectures with explicit ego-neighbor separation and higher-order aggregation (H2GCN, GraphSAGE) outperform them._
+We test whether Polynormer's combination of local and graph-wide attention helps on low-homophily Roman-empire compared with GATv2's local attention and GraphSAGE's mean neighbor aggregation.
 
 ---
 
@@ -23,7 +23,7 @@ The single entry point **`run_project.py`** works seamlessly on **NVIDIA GPUs (e
 ### Option A: Google Colab (Recommended if no local NVIDIA GPU)
 1. Open [notebooks/00_run_on_colab.ipynb](notebooks/00_run_on_colab.ipynb) in Google Colab.
 2. Select **Runtime → Change runtime type → T4 GPU**.
-3. Run all cells — it clones the repo, installs PyG, runs the full 5-seed benchmark + tuning + Milestone 3 plots (~10–15 min), and zips `results/` + `report.tex` for download.
+3. Run all cells to clone the repo, install dependencies, run the benchmark and analyses, and download `results/` and `report.tex`. Runtime depends on the GPU and how early each validation search stops.
 
 ### Option B: Local / Friend's NVIDIA GPU (e.g., RTX 5090)
 ```bash
@@ -33,7 +33,7 @@ pip install -r requirements.txt
 pytest -q test_pipeline.py
 python run_project.py --device cuda
 ```
-*(Runs all tuning, 5-seed training, t-SNE, confusion matrices, and robustness analyses in ~2–5 minutes on an RTX 5090.)*
+This runs the validation grid search, five-seed training, t-SNE, confusion matrices, and robustness analyses.
 
 ### Option C: Local CPU Quick Sanity Check
 ```bash
@@ -76,9 +76,11 @@ python run_project.py --quick --device cpu
 | ------------- | -------------------------------------------------------- | ------------------------------- | ----------------------------- |
 | **GATv2**     | Dynamic multi-head attention                             | Implicit (neighbor aggregation) | Brody et al., ICLR 2022       |
 | **GraphSAGE** | Mean neighborhood aggregation + separate self weight     | Neutral                         | Hamilton et al., NeurIPS 2017 |
-| **H2GCN**     | Ego/neighbor separation + 1-hop & 2-hop concatenation    | Explicitly heterophily-aware    | Zhu et al., NeurIPS 2020      |
+| **Polynormer** | Local graph attention, multiplicative gates, and linear global attention | Local and graph-wide context | [Deng et al., ICLR 2024](https://openreview.net/forum?id=hmv1LpNfXa) |
 | **MLP**       | Feature-only (ignores graph structure)                   | Feature-only baseline           | —                             |
 | **Random**    | Uniform random prediction                                | Floor baseline                  | —                             |
+
+We train a compact Polynormer adaptation with three local layers, one global attention layer, and two attention heads. Both stages train jointly under this project's fixed splits, early stopping, and validation grid. See the [original implementation](https://github.com/cornell-zhang/Polynormer) for the authors' training protocol.
 
 ---
 

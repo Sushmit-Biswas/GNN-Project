@@ -1,0 +1,16 @@
+model,seed,accuracy,macro_f1,epochs,seconds,parameters,checkpoint,ms_per_epoch
+GATv2 (residual),42,0.766854882,0.711421435,252,30.100047690,491592,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_42.pt,119.444633690
+GATv2 (residual),123,0.763854563,0.704124562,191,22.659154840,491592,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_123.pt,118.634318534
+GATv2 (residual),456,0.767384350,0.705577534,214,25.384727942,491592,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_456.pt,118.620224028
+GATv2 (residual),789,0.765266478,0.701361689,211,24.954415316,491592,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_789.pt,118.267371166
+GATv2 (residual),1024,0.770914197,0.714229697,223,26.477214431,491592,results/gatv2_residual_ablation/models/roman-empire/gatv2/seed_1024.pt,118.731903278
+GraphSAGE,42,0.779209316,0.705623646,168,0.906532186,81810,results/models/roman-empire/graphsage/seed_42.pt,5.396024916
+GraphSAGE,123,0.782915592,0.708559598,211,1.131376764,81810,results/models/roman-empire/graphsage/seed_123.pt,5.361975185
+GraphSAGE,456,0.783445060,0.715712536,257,1.379097583,81810,results/models/roman-empire/graphsage/seed_456.pt,5.366138455
+GraphSAGE,789,0.786974907,0.720267615,269,1.437773834,81810,results/models/roman-empire/graphsage/seed_789.pt,5.344884141
+GraphSAGE,1024,0.782033145,0.712842725,258,1.370596358,81810,results/models/roman-empire/graphsage/seed_1024.pt,5.312388984
+Polynormer,42,0.881221294,0.847600416,258,16.837561486,257682,results/models/roman-empire/polynormer/seed_42.pt,65.261866225
+Polynormer,123,0.883692145,0.851606175,302,26.197492156,257682,results/models/roman-empire/polynormer/seed_123.pt,86.746662768
+Polynormer,456,0.887751460,0.854582744,306,25.890529379,257682,results/models/roman-empire/polynormer/seed_456.pt,84.609573134
+Polynormer,789,0.885457098,0.856165255,345,28.225934625,257682,results/models/roman-empire/polynormer/seed_789.pt,81.814303261
+Polynormer,1024,0.885457098,0.855391009,301,24.596186374,257682,results/models/roman-empire/polynormer/seed_1024.pt,81.714904897

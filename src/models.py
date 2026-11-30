@@ -1,6 +1,6 @@
 """
 GNN model architectures for the project.
-Implements GATv2, GraphSAGE, H2GCN, MLP baseline, and Random baseline.
+Implements GATv2, GraphSAGE, Polynormer, and the MLP and Random baselines.
 All models follow a unified interface for easy benchmarking.
 """
 
@@ -9,6 +9,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch_geometric.nn import GATv2Conv, SAGEConv
 from torch_geometric.utils import degree, remove_self_loops, scatter
+
+from .polynormer import PolynormerModel
 
 
 # ──────────────────────────────────────────────────────────────
@@ -68,7 +70,7 @@ class GATv2Model(BaseGNN):
     """
     
     def __init__(self, in_channels, hidden_channels, out_channels,
-                 heads=8, dropout=0.6, num_layers=2):
+                 heads=8, dropout=0.6, num_layers=2, residual=False):
         super().__init__()
         self.model_name = "GATv2"
         self.dropout = dropout
@@ -76,11 +78,14 @@ class GATv2Model(BaseGNN):
         
         self.convs = nn.ModuleList()
         self.norms = nn.ModuleList()
+        attention_kwargs = {"dropout": dropout}
+        if residual:
+            attention_kwargs["residual"] = True
         
         # First layer: multi-head attention
         self.convs.append(
             GATv2Conv(in_channels, hidden_channels, heads=heads, 
-                      dropout=dropout, concat=True)
+                      concat=True, **attention_kwargs)
         )
         self.norms.append(nn.LayerNorm(hidden_channels * heads))
         
@@ -88,14 +93,14 @@ class GATv2Model(BaseGNN):
         for _ in range(num_layers - 2):
             self.convs.append(
                 GATv2Conv(hidden_channels * heads, hidden_channels, 
-                          heads=heads, dropout=dropout, concat=True)
+                          heads=heads, concat=True, **attention_kwargs)
             )
             self.norms.append(nn.LayerNorm(hidden_channels * heads))
         
         # Final layer: single-head, no concatenation
         self.convs.append(
             GATv2Conv(hidden_channels * heads, out_channels, 
-                      heads=1, dropout=dropout, concat=False)
+                      heads=1, concat=False, **attention_kwargs)
         )
     
     def forward(self, x, edge_index):
@@ -366,10 +371,13 @@ class RandomModel(BaseGNN):
 MODEL_REGISTRY = {
     'gatv2': GATv2Model,
     'graphsage': GraphSAGEModel,
-    'h2gcn': H2GCNModel,
+    'polynormer': PolynormerModel,
     'mlp': MLPModel,
     'random': RandomModel,
 }
+
+# Keep the original factory key for loading older checkpoints.
+LEGACY_MODELS = {'h2gcn': H2GCNModel}
 
 
 def create_model(model_name, in_channels, num_classes, **kwargs):
@@ -377,7 +385,7 @@ def create_model(model_name, in_channels, num_classes, **kwargs):
     Factory function to create a model by name.
     
     Args:
-        model_name: one of 'gatv2', 'graphsage', 'h2gcn', 'mlp', 'random'
+        model_name: a benchmark model key or a legacy checkpoint model key
         in_channels: number of input features
         num_classes: number of output classes
         **kwargs: model-specific hyperparameters
@@ -385,7 +393,8 @@ def create_model(model_name, in_channels, num_classes, **kwargs):
     Returns:
         model: instantiated GNN model
     """
-    if model_name not in MODEL_REGISTRY:
+    model_cls = MODEL_REGISTRY.get(model_name) or LEGACY_MODELS.get(model_name)
+    if model_cls is None:
         raise ValueError(
             f"Unknown model: {model_name}. "
             f"Choose from {list(MODEL_REGISTRY.keys())}"
@@ -395,6 +404,7 @@ def create_model(model_name, in_channels, num_classes, **kwargs):
     defaults = {
         'gatv2': {'hidden_channels': 64, 'heads': 8, 'dropout': 0.6},
         'graphsage': {'hidden_channels': 64, 'dropout': 0.5},
+        'polynormer': {'hidden_channels': 64},
         'h2gcn': {'hidden_channels': 64, 'dropout': 0.5, 'num_rounds': 2},
         'mlp': {'hidden_channels': 64, 'dropout': 0.5},
         'random': {},
@@ -403,7 +413,6 @@ def create_model(model_name, in_channels, num_classes, **kwargs):
     # Merge defaults with provided kwargs
     params = {**defaults[model_name], **kwargs}
     
-    model_cls = MODEL_REGISTRY[model_name]
     model = model_cls(
         in_channels=in_channels,
         out_channels=num_classes,

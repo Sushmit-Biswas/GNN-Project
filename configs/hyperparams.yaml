@@ -39,11 +39,15 @@ models:
     lr: 0.005
     weight_decay: 0.0005
 
-  h2gcn:
+  polynormer:
     hidden_channels: 64
+    heads: 2
+    local_layers: 3
+    global_layers: 1
+    beta: 0.5
+    in_dropout: 0.15
     dropout: 0.5
-    num_rounds: 1
-    lr: 0.01
+    lr: 0.001
     weight_decay: 0.0005
 
   mlp:

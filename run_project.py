@@ -40,17 +40,17 @@ DATASET_ORDER = ["amazon-computers", "wikics", "roman-empire"]
 MODEL_LABELS = {
     "gatv2": "GATv2",
     "graphsage": "GraphSAGE",
-    "h2gcn": "H2GCN",
+    "polynormer": "Polynormer",
     "mlp": "MLP",
     "random": "Random",
 }
 
-TRAINABLE_MODELS = ["gatv2", "graphsage", "h2gcn", "mlp"]
+TRAINABLE_MODELS = [name for name in MODEL_LABELS if name != "random"]
 
 PLOT_COLORS = {
     "GATv2": "#1b4965",
     "GraphSAGE": "#2a9d8f",
-    "H2GCN": "#e76f51",
+    "Polynormer": "#e76f51",
     "MLP": "#ca6702",
     "Random": "#6c757d",
 }
@@ -300,13 +300,19 @@ def save_benchmark_plot(summary: pd.DataFrame):
     plt.close(fig)
 
 
-def save_training_curves(histories: dict):
+def save_training_curves(histories: dict, seed: int):
     """Plot train/val accuracy curves (first seed) across datasets and trainable models."""
     datasets_present = [d for d in ["Amazon Computers", "WikiCS", "Roman-empire"] if d in histories]
-    if not datasets_present:
+    models_present = [
+        name for name in TRAINABLE_MODELS if any(name in history for history in histories.values())
+    ]
+    if not datasets_present or not models_present:
         return
-    fig, axes = plt.subplots(len(TRAINABLE_MODELS), len(datasets_present), figsize=(16, 12), constrained_layout=True)
-    for i, mkey in enumerate(TRAINABLE_MODELS):
+    fig, axes = plt.subplots(
+        len(models_present), len(datasets_present), squeeze=False,
+        figsize=(16, 3 * len(models_present)), constrained_layout=True,
+    )
+    for i, mkey in enumerate(models_present):
         label = MODEL_LABELS[mkey]
         color = PLOT_COLORS[label]
         for j, dlabel in enumerate(datasets_present):
@@ -323,13 +329,13 @@ def save_training_curves(histories: dict):
             ax.set_title(f"{label} — {dlabel}", fontsize=10, fontweight="bold")
             ax.set_ylim(0, 1.02)
             ax.grid(alpha=0.25)
-            if i == len(TRAINABLE_MODELS) - 1:
+            if i == len(models_present) - 1:
                 ax.set_xlabel("Epoch")
             if j == 0:
                 ax.set_ylabel("Accuracy")
             if i == 0 and j == 0:
                 ax.legend(fontsize=8, loc="lower right")
-    fig.suptitle("Training & Validation Accuracy Curves (Seed 42)", fontsize=14, fontweight="bold")
+    fig.suptitle(f"Training & Validation Accuracy Curves (Seed {seed})", fontsize=14, fontweight="bold")
     fig.savefig(PLOTS / "training_curves.png", dpi=180)
     plt.close(fig)
 
@@ -618,14 +624,14 @@ def write_latex(summary: pd.DataFrame, quick: bool):
 \begin{document}
 \maketitle
 \begin{abstract}
-This report studies node classification across Amazon Computers, WikiCS, and Roman-empire. The datasets move from high-homophily co-purchase and medium-homophily hyperlink graphs to a strongly heterophilic word-relationship graph. GATv2 (dynamic attention), GraphSAGE (mean neighborhood aggregation with ego skip connection), and H2GCN (ego/neighbor separation and 2-hop concatenation) are evaluated alongside MLP (feature-only) and Random (floor) baselines. All models use identical task definitions and validation-selected checkpoints.
+This report studies node classification across Amazon Computers, WikiCS, and Roman-empire. The datasets move from high-homophily co-purchase and medium-homophily hyperlink graphs to a strongly heterophilic word-relationship graph. We compare GATv2 (dynamic attention), GraphSAGE (mean neighborhood aggregation with a self-feature projection), and Polynormer (local graph attention followed by linear global attention) alongside MLP (feature-only) and Random (uniform class prediction) baselines. The trainable models use the same splits and validation-based selection protocol.
 \end{abstract}
 \section{Research Question}
-Do GNN inductive biases transfer across graphs with different homophily, or does the best architecture depend on whether neighboring labels agree? In particular, does an architecture explicitly designed for heterophily (H2GCN) or ego-separated aggregation (GraphSAGE) outperform attention-based message passing (GATv2) on low-homophily graphs?
+How does node classification performance vary across graphs with different homophily? We test whether Polynormer's graph-wide attention or GraphSAGE's separate self-feature projection helps on Roman-empire compared with GATv2's local attention.
 \section{Datasets and Task}
 We perform semi-supervised node classification. Amazon Computers nodes are products and edges indicate co-purchase relationships (60/20/20 stratified split). WikiCS nodes are computer-science articles and edges represent hyperlinks (official split 0). Roman-empire nodes are words and edges encode word adjacency and syntactic dependency links (official split 0).
 \section{Method}
-Hyperparameters (learning rate, weight decay, dropout, and hidden width) are selected per model-dataset pair using validation accuracy only; the test split is never used for model selection. """ + mode_note + r"""
+We select the learning rate, weight decay, dropout, and hidden width per model-dataset pair using validation accuracy. We train both attention stages of our compact Polynormer adaptation jointly under the same benchmark protocol. The architecture is based on \href{https://openreview.net/forum?id=hmv1LpNfXa}{Deng et al., ICLR 2024}. """ + mode_note + r"""
 \section{Results}
 \begin{table}[h]
 \centering
@@ -646,10 +652,10 @@ Dataset & Model & Accuracy & Macro-F1 \\
 \begin{figure}[h]
 \centering
 \includegraphics[width=0.95\linewidth]{results/plots/training_curves.png}
-\caption{Training and validation accuracy curves (seed 42).}
+\caption{Training and validation curves for models with recorded epoch histories.}
 \end{figure}
 \section{Roman-empire Analyses}
-Roman-empire is the largest dataset by node count (22,662 nodes). We run two analyses across the trainable models (GATv2, GraphSAGE, H2GCN, MLP): representation visualization (t-SNE, misclassification overlay, confusion matrices, and per-class F1) and robustness (undirected edge dropout, Gaussian feature noise, and training label scarcity).
+Roman-empire has 22,662 nodes. We visualize representations and misclassifications using t-SNE, confusion matrices, and per-class F1. We measure robustness under undirected edge dropout, Gaussian feature noise, and training label scarcity.
 \begin{figure}[h]
 \centering
 \includegraphics[width=0.95\linewidth]{results/plots/roman_embedding_tsne.png}
@@ -666,10 +672,35 @@ Roman-empire is the largest dataset by node count (22,662 nodes). We run two ana
 \caption{Robustness curves (edge dropout, feature noise, label scarcity) on Roman-empire.}
 \end{figure}
 \section{Conclusion}
-The project tests a structural hypothesis across the homophily spectrum. Interpreting accuracy alongside the MLP baseline, t-SNE structure, and perturbation curves clarifies when graph edges help versus hurt node classification.
+The benchmark compares node classification across three graphs with different levels of homophily. The feature-only baseline provides a reference for interpreting the performance of models that use graph edges. The reported variation is across training seeds on fixed dataset splits.
 \end{document}
 """
     (ROOT / "report.tex").write_text(tex, encoding="utf-8")
+
+
+def write_benchmark_tables(rows, tuning_rows, best_params):
+    raw = pd.DataFrame(rows)
+    raw.to_csv(TABLES / "benchmark_per_seed.csv", index=False)
+
+    summary = (
+        raw.groupby(["dataset", "model"], as_index=False)
+        .agg(
+            accuracy=("accuracy", "mean"),
+            accuracy_std=("accuracy", "std"),
+            macro_f1=("macro_f1", "mean"),
+            macro_f1_std=("macro_f1", "std"),
+            best_val_accuracy=("best_val_accuracy", "mean"),
+            seconds=("seconds", "mean"),
+            parameters=("parameters", "first"),
+        )
+        .fillna(0.0)
+    )
+    summary.to_csv(TABLES / "benchmark_summary.csv", index=False)
+
+    if tuning_rows:
+        pd.DataFrame(tuning_rows).to_csv(TABLES / "tuning_results.csv", index=False)
+    (RESULTS / "best_params.json").write_text(json.dumps(best_params, indent=2), encoding="utf-8")
+    return summary
 
 
 def main():
@@ -723,30 +754,9 @@ def main():
                     f"acc={result['accuracy']:.4f} | f1={result['macro_f1']:.4f} | {result['seconds']:.1f}s"
                 )
 
-    raw = pd.DataFrame(rows)
-    raw.to_csv(TABLES / "benchmark_per_seed.csv", index=False)
-
-    summary = (
-        raw.groupby(["dataset", "model"], as_index=False)
-        .agg(
-            accuracy=("accuracy", "mean"),
-            accuracy_std=("accuracy", "std"),
-            macro_f1=("macro_f1", "mean"),
-            macro_f1_std=("macro_f1", "std"),
-            best_val_accuracy=("best_val_accuracy", "mean"),
-            seconds=("seconds", "mean"),
-            parameters=("parameters", "first"),
-        )
-        .fillna(0.0)
-    )
-    summary.to_csv(TABLES / "benchmark_summary.csv", index=False)
-
-    if tuning_rows:
-        pd.DataFrame(tuning_rows).to_csv(TABLES / "tuning_results.csv", index=False)
-    (RESULTS / "best_params.json").write_text(json.dumps(best_params, indent=2), encoding="utf-8")
-
+    summary = write_benchmark_tables(rows, tuning_rows, best_params)
     save_benchmark_plot(summary)
-    save_training_curves(first_seed_histories)
+    save_training_curves(first_seed_histories, seeds[0])
 
     if roman_data is not None:
         save_visualisation(roman_models, roman_data, cfg)
@@ -763,7 +773,7 @@ def main():
     }
     (TABLES / "experiment_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     write_latex(summary, args.quick)
-    print(f"\nDone! Saved {len(raw)} runs, plots, CSV tables, and report.tex.")
+    print(f"\nDone! Saved {len(rows)} runs, plots, CSV tables, and report.tex.")
 
 
 if __name__ == "__main__":

@@ -328,6 +328,9 @@ def get_default_param_grid(model_name):
         'graphsage': {
             'hidden_channels': [32, 64, 128],
         },
+        'polynormer': {
+            'hidden_channels': [64, 128],
+        },
         'h2gcn': {
             'hidden_channels': [32, 64, 128],
             'num_rounds': [1, 2],
@@ -358,6 +361,9 @@ def get_quick_param_grid(model_name):
         },
         'graphsage': {
             'hidden_channels': [64],
+        },
+        'polynormer': {
+            'hidden_channels': [32],
         },
         'h2gcn': {
             'hidden_channels': [64],

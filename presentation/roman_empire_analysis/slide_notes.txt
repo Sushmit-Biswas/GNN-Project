@@ -1,0 +1,50 @@
+Roman-Empire · Findings for the presentation
+
+Visualisation
+
+Use tsne_grammatical_roles.png to introduce the three models. Each dot is
+one word occurrence and each color is its true grammatical-role class.
+All three panels show the same 4,000 sampled test nodes. Use
+tsne_misclassified_nodes.png for a follow-up slide or if asked about
+errors. A red cross marks a word assigned to the wrong class.
+
+Polynormer's plot shows more distinct same-color clusters. It made 477
+errors on the shared sample, compared with 900 for GraphSAGE and 952 for
+residual GATv2. That is about half as many errors on these 4,000 nodes.
+
+The two figures use the saved seed 42 checkpoints and an independent
+t-SNE projection for each model. The accuracy and Macro-F1 printed on
+the class-colored plot are measured on the full test split for seed 42.
+Compare patterns of color mixing within each panel. The orientation and
+position of clusters have no shared meaning across panels.
+The projections use perplexity 30, 1,000 iterations, PCA initialization,
+and random state 42. The same random seed was used to sample test nodes.
+
+Efficiency Metrics
+
+Use accuracy_vs_parameters.png or its vector version, the .svg file.
+GraphSAGE reached 78.29% mean test accuracy with 81,810 trainable
+parameters. Residual GATv2 reached 76.69% with 491,592 parameters.
+Polynormer reached the highest accuracy, 88.47%, with 257,682
+parameters. That is a gain of 10.18 percentage points over GraphSAGE,
+with about 3.15 times as many parameters. GraphSAGE used about one-sixth
+as many parameters as residual GATv2 and scored 1.61 points higher.
+
+The efficiency chart uses five seeds per model on official split 0.
+Error bars show one population standard deviation across seeds.
+recorded_training_time.png and the CSVs include historical timings.
+Each run's milliseconds per epoch are its training duration divided by
+its epoch count and include validation. The timing figure describes the
+saved runs, which include a separate residual GATv2 run. GPU latency and
+VRAM were not profiled for these figures.
+
+Source data
+
+efficiency_summary.csv contains means and standard deviations.
+efficiency_per_seed.csv contains the 15 runs and their checkpoint paths.
+tsne_points.csv contains plotted coordinates, labels, and predictions.
+tsne_checkpoint_metrics.csv contains the full-test seed 42 scores.
+
+The underlying benchmark files are results/tables/benchmark_per_seed.csv
+for GraphSAGE and Polynormer and results/gatv2_residual_ablation/per_seed.csv
+for residual GATv2. The saved checkpoints were used for inference only.
