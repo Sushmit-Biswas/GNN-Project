@@ -8,11 +8,18 @@ import itertools
 import numpy as np
 import torch
 import torch.nn.functional as F
+from sklearn.metrics import f1_score
 from tqdm import tqdm
 
 from .models import create_model
 from .evaluate import evaluate, compute_all_metrics
 from .utils import set_seed, count_parameters, print_header, print_separator
+
+
+def _sync_device(device):
+    """Synchronize asynchronous CUDA work before measuring elapsed time."""
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -38,9 +45,10 @@ def train_epoch(model, data, optimizer):
     return loss.item()
 
 
-def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
+def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True,
+          selection_metric="macro_f1"):
     """
-    Full training loop with early stopping on validation accuracy.
+    Full-batch training with early stopping on a validation metric.
     
     Args:
         model: GNN model
@@ -49,11 +57,23 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
         max_epochs: maximum number of epochs
         patience: early stopping patience
         verbose: whether to print progress
+        selection_metric: validation metric used to select/restore the checkpoint
     
     Returns:
         dict: training history with losses, accuracies, and best epoch
     """
-    best_val_acc = -1.0
+    if max_epochs < 1:
+        raise ValueError("max_epochs must be at least 1")
+    if patience < 1:
+        raise ValueError("patience must be at least 1")
+    if selection_metric not in {"accuracy", "macro_f1"}:
+        raise ValueError("selection_metric must be 'accuracy' or 'macro_f1'")
+    if not data.train_mask.any() or not data.val_mask.any():
+        raise ValueError("Training and validation masks must both contain nodes")
+
+    best_val_metric = -1.0
+    best_val_acc = 0.0
+    best_val_macro_f1 = 0.0
     best_model_state = None
     patience_counter = 0
     
@@ -61,15 +81,18 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
         'train_loss': [],
         'train_acc': [],
         'val_acc': [],
+        'val_macro_f1': [],
         'val_loss': [],
         'best_epoch': 0,
         'total_epochs': 0,
         'training_time': 0,
+        'epoch_seconds': [],
+        'train_epoch_seconds': [],
+        'validation_seconds': [],
     }
     
     start_time = time.perf_counter()
     
-    epoch = 0
     epoch_iter = range(1, max_epochs + 1)
     if verbose:
         epoch_iter = tqdm(epoch_iter, desc=f"Training {model.model_name}", 
@@ -77,9 +100,15 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
     
     for epoch in epoch_iter:
         # Train
+        _sync_device(data.x.device)
+        epoch_start = time.perf_counter()
+        train_start = epoch_start
         train_loss = train_epoch(model, data, optimizer)
+        _sync_device(data.x.device)
+        train_seconds = time.perf_counter() - train_start
         
         # Evaluate
+        validation_start = time.perf_counter()
         model.eval()
         with torch.no_grad():
             out = model(data.x, data.edge_index)
@@ -92,16 +121,30 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
             val_loss = F.nll_loss(out[data.val_mask], data.y[data.val_mask]).item()
             val_pred = out[data.val_mask].argmax(dim=1)
             val_acc = (val_pred == data.y[data.val_mask]).float().mean().item()
+            val_macro_f1 = f1_score(
+                data.y[data.val_mask].detach().cpu().numpy(),
+                val_pred.detach().cpu().numpy(),
+                labels=np.arange(out.size(1)), average="macro", zero_division=0,
+            )
+        _sync_device(data.x.device)
+        validation_seconds = time.perf_counter() - validation_start
         
         # Record history
         history['train_loss'].append(train_loss)
         history['train_acc'].append(train_acc)
         history['val_loss'].append(val_loss)
         history['val_acc'].append(val_acc)
+        history['val_macro_f1'].append(float(val_macro_f1))
+        history['train_epoch_seconds'].append(train_seconds)
+        history['validation_seconds'].append(validation_seconds)
+        history['epoch_seconds'].append(time.perf_counter() - epoch_start)
         
         # Early stopping check
-        if val_acc > best_val_acc:
+        current_metric = val_acc if selection_metric == "accuracy" else val_macro_f1
+        if current_metric > best_val_metric:
+            best_val_metric = float(current_metric)
             best_val_acc = val_acc
+            best_val_macro_f1 = float(val_macro_f1)
             best_model_state = copy.deepcopy(model.state_dict())
             patience_counter = 0
             history['best_epoch'] = epoch
@@ -111,7 +154,8 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
         if patience_counter >= patience:
             if verbose:
                 print(f"\n  Early stopping at epoch {epoch} "
-                      f"(best val_acc: {best_val_acc:.4f} at epoch {history['best_epoch']})")
+                      f"(best val_{selection_metric}: {best_val_metric:.4f} "
+                      f"at epoch {history['best_epoch']})")
             break
         
         # Update progress bar
@@ -119,7 +163,8 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
             epoch_iter.set_postfix({
                 'loss': f"{train_loss:.3f}",
                 'val_acc': f"{val_acc:.3f}",
-                'best': f"{best_val_acc:.3f}",
+                'val_macro_f1': f"{val_macro_f1:.3f}",
+                'best': f"{best_val_metric:.3f}",
             })
     
     # Restore best model
@@ -127,8 +172,15 @@ def train(model, data, optimizer, max_epochs=500, patience=50, verbose=True):
         model.load_state_dict(best_model_state)
     
     history['total_epochs'] = epoch
+    history['mean_epoch_seconds'] = float(np.mean(history['epoch_seconds']))
+    history['mean_train_epoch_seconds'] = float(np.mean(history['train_epoch_seconds']))
+    history['mean_validation_seconds'] = float(np.mean(history['validation_seconds']))
     history['training_time'] = time.perf_counter() - start_time
     history['best_val_acc'] = best_val_acc
+    history['best_val_accuracy'] = best_val_acc
+    history['best_val_macro_f1'] = best_val_macro_f1
+    history['best_val_metric'] = best_val_metric
+    history['selection_metric'] = selection_metric
     
     return history
 
@@ -234,9 +286,6 @@ def tune_hyperparameters(model_name, data, device,
         best_val_acc: best validation accuracy achieved
         all_results: list of (params, val_acc) tuples
     """
-    if model_name == 'random':
-        return {}, 0.0, []
-
     if param_grid is None:
         param_grid = get_default_param_grid(model_name)
     
@@ -250,7 +299,7 @@ def tune_hyperparameters(model_name, data, device,
         print(f"  Search space: {len(combinations)} combinations")
         print(f"  Parameters: {param_names}")
     
-    best_val_acc = 0
+    best_val_acc = -1.0
     best_params = None
     all_results = []
     

@@ -1,93 +1,115 @@
-# ─────────────────────────────────────────────────────────────
-#  GNN Project: Hyperparameter Configuration
-#  "Across the Homophily Spectrum"
-# ─────────────────────────────────────────────────────────────
+# WikiCS study configuration
 
-# Global settings
 global:
   seeds: [42, 123, 456, 789, 1024]
   max_epochs: 500
   patience: 50
-  device: auto  # 'cuda', 'cpu', or 'auto'
+  device: auto
+  # WikiCS official train/validation splits.
+  splits: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+  batch_mode: full_batch
 
-# Dataset-specific settings
 datasets:
   wikics:
     root: ./data
-    split: predefined  # uses first of 20 splits
-  amazon-computers:
-    root: ./data
-    split: stratified  # 60/20/20 stratified split
-  roman-empire:
-    root: ./data
-    split: predefined  # uses first of 10 splits
+    split: official
 
-# Default model hyperparameters (overridden by validation tuning)
 models:
   gatv2:
-    hidden_channels: 64
-    heads: 8
+    hidden_channels: 32
+    heads: 2
     dropout: 0.6
     num_layers: 2
     lr: 0.005
     weight_decay: 0.0005
-
+    normalization: layer
+    residual: false
   graphsage:
-    hidden_channels: 64
+    hidden_channels: 32
     dropout: 0.5
     num_layers: 2
     lr: 0.005
     weight_decay: 0.0005
-
+    normalization: layer
+    residual: false
+    aggr: mean
   h2gcn:
-    hidden_channels: 64
+    hidden_channels: 32
     dropout: 0.5
     num_rounds: 1
     lr: 0.01
     weight_decay: 0.0005
-
-  mlp:
-    hidden_channels: 64
-    dropout: 0.5
-    num_layers: 2
-    lr: 0.01
+    normalization: layer
+  polynormer:
+    hidden_channels: 32
+    local_layers: 3
+    global_layers: 1
+    heads: 2
+    in_dropout: 0.15
+    dropout: 0.3
+    global_dropout: 0.5
+    beta: 0.5
+    local_epochs: 50
+    global_epochs: 200
+    lr: 0.001
     weight_decay: 0.0005
 
-  random:
-    lr: 0.001
-    weight_decay: 0
-
-# Tuning grids (selected strictly using validation accuracy)
 tuning:
   full:
-    lr: [0.001, 0.005, 0.01]
-    weight_decay: [0.0, 0.0005]
+    trials: 24
+    epochs: 200
+    patience: 30
+    lr: [0.001, 0.003, 0.01]
+    weight_decay: [0, 0.0005, 0.001]
     dropout: [0.3, 0.5, 0.7]
-    hidden_channels: [64, 128]
-    max_epochs: 150
-    patience: 20
-
+    hidden_channels: [16, 32, 64]
+    normalization: [layer, batch, none]
+    residual: [false, true]
+    model:
+      gatv2:
+        heads: [1, 2, 4]
+        num_layers: [2]
+      graphsage:
+        aggr: [mean, max, pool]
+        num_layers: [2, 3]
+      h2gcn:
+        num_rounds: [1, 2]
+      polynormer:
+        heads: [1, 2, 4]
+        local_layers: [2, 3, 5]
+        global_layers: [1, 2]
+        in_dropout: [0.0, 0.15, 0.3]
+        global_dropout: [0.3, 0.5, 0.7]
+        beta: [0.0, 0.5, -1.0]
+        local_epochs: [50, 100]
+        global_epochs: [200, 500]
+    # These are retained for the generic training trials; Polynormer uses its
+    # own local_epochs/global_epochs fields above.
   quick:
+    trials: 2
+    epochs: 8
+    patience: 3
     lr: [0.005, 0.01]
     weight_decay: [0.0005]
     dropout: [0.5]
-    hidden_channels: [32]
-    max_epochs: 15
-    patience: 5
-
-# Robustness analysis settings (largest dataset: Roman-empire)
-robustness:
-  edge_drop_rates: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
-  feature_noise_stds: [0.0, 0.1, 0.3, 0.5, 0.7, 1.0]
-  label_fractions: [0.05, 0.1, 0.2, 0.4, 1.0]
-  num_perturbation_runs: 5
-
-# Visualization settings
-visualization:
-  tsne:
-    perplexity: 30
-    max_iter: 1000
-    random_state: 42
-  figsize: [12, 8]
-  dpi: 180
-  style: seaborn-v0_8-darkgrid
+    hidden_channels: [16]
+    normalization: [layer]
+    residual: [false]
+    model:
+      gatv2:
+        heads: [1]
+        num_layers: [2]
+      graphsage:
+        aggr: [mean]
+        num_layers: [2]
+      h2gcn:
+        num_rounds: [1]
+      polynormer:
+        heads: [1]
+        local_layers: [2]
+        global_layers: [1]
+        in_dropout: [0.15]
+        global_dropout: [0.5]
+        beta: [0.5]
+        local_epochs: [2]
+        global_epochs: [4]

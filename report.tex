@@ -3,65 +3,35 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{hyperref}
-\title{Across the Homophily Spectrum: A Controlled Study of GNNs on Node Classification}
+\title{Node Classification on WikiCS: GATv2, GraphSAGE, and H2GCN}
 \author{Project-2026 Team}
-\date{September 2026}
+\date{November 2026}
 \begin{document}
 \maketitle
+
 \begin{abstract}
-This report studies node classification across Amazon Computers, WikiCS, and Roman-empire. The datasets move from relatively homophilic co-purchase and hyperlink graphs to a strongly heterophilic word-relationship graph. GATv2 (dynamic attention), GraphSAGE-style mean aggregation, and H2GCN (heterophily-aware design) are evaluated as GNN architectures, supplemented by MLP (feature-only) and Random (floor) baselines. All use identical task definitions and validation-selected checkpoints.
+We compare GATv2, GraphSAGE, H2GCN, and Polynormer for semi-supervised node classification on WikiCS. Because the task is multiclass and class frequencies may differ, validation Macro-F1 is the primary checkpoint and hyperparameter-selection metric; Accuracy is reported as a secondary metric. We report test metrics across official splits and random seeds. Training, inference, memory, configuration, and per-epoch measurements are stored as machine-readable experiment artifacts. Final numerical claims should be populated from the generated benchmark tables, not from an earlier quick-run artifact.
 \end{abstract}
-\section{Research Question}
-Do GNN inductive biases transfer across graphs with different homophily, or does the best architecture depend on whether neighboring labels agree? In particular, does an architecture explicitly designed for heterophily (H2GCN) outperform general-purpose GNNs on low-homophily graphs?
-\section{Datasets and Task}
-We perform semi-supervised node classification. Amazon nodes are products and edges indicate co-purchase relationships. WikiCS nodes are computer-science articles and edges represent hyperlinks. Roman-empire nodes are words and edges encode the benchmark's word-relationship graph. Each dataset supplies node features and class labels with its official or deterministic split protocol.
-\section{Method}
-The five models represent distinct paradigms: GATv2 uses dynamic multi-head attention; GraphSAGE uses mean neighborhood aggregation in the full-batch implementation used here; H2GCN separates ego from neighbor embeddings and exploits higher-order neighborhoods for heterophilic graphs; MLP ignores graph structure entirely; and Random provides a performance floor. Learning rate and dropout are selected per model-dataset pair using validation accuracy only; the test split is not used for model selection.
+
+\section{Task and Dataset}
+WikiCS is a graph of Wikipedia Computer Science articles. Nodes represent articles, undirected edges represent hyperlinks, and the 300-dimensional input features encode article text. The target is one of ten article-topic classes. The task is transductive semi-supervised node classification: training labels are available only for the official training nodes, while the graph and node features are available during message passing.
+
+Node features provide semantic evidence about article content; hyperlink edges provide relational context between articles. Features can distinguish topics even where linked articles have different labels, while edges can propagate useful contextual signals among related pages. Comparing the GNNs with a feature-only MLP baseline would quantify structure's contribution, but the primary required comparison here is the three selected GNNs.
+
+\section{Models and Protocol}
+GATv2 uses dynamic multi-head attention (Brody et al., ICLR 2022). GraphSAGE applies neighborhood aggregation (Hamilton et al., NeurIPS 2017). H2GCN separates ego and neighbor representations and aggregates higher-order neighborhoods (Zhu et al., NeurIPS 2020); the repository implementation is an H2GCN-inspired lightweight variant, not an exact reproduction of the paper's disjoint higher-order adjacency preprocessing. Polynormer uses local GAT-based equivariant layers followed by kernelized global attention, trained in separate local and global phases (Deng et al., ICLR 2024).
+
+All models use full-batch transductive training over the same graph. In particular, GraphSAGE's aggregator receives all available 1-hop neighbors; this benchmark does not use sampled mini-batches or fanout. The GraphSAGE paper predates WikiCS and does not specify a WikiCS-specific optimum, so its settings are selected through a bounded validation search rather than attributed to an unrelated paper configuration. The search covers optimizer learning rate and weight decay, dropout, hidden width, normalization, model depth or propagation rounds, and the appropriate architecture-specific parameters. Residual choices are searched for GATv2 and GraphSAGE while H2GCN preserves ego/neighbor separation.
+
+The official WikiCS train/validation splits are used. For each split and model, candidates are compared by validation Macro-F1; the selected checkpoint is restored using that same metric. The selected configuration is then reinitialized and trained with each listed random seed. Polynormer uses its local-then-global training schedule. The test split is reserved for final evaluation and is not used for hyperparameter selection. Search budgets, epochs, patience, configured grid boundaries, and whether the search was exhaustive are recorded in the YAML configuration and run manifest. The bounded sampled search cannot guarantee a global optimum; repeated endpoint selections motivate widening a range.
+
+\section{Measurements}
+The predictive metrics are Macro-F1 (primary) and Accuracy (secondary). Efficiency measurements include total fit time, train and validation time per epoch, time to the best epoch, average/p50/p95 full-graph inference latency, nodes per second, parameter count and estimated parameter storage, checkpoint size, peak CUDA allocated memory when a GPU is used, and tuning time. CSV artifacts record one row per tuning trial, one row per epoch, one row per final model/split/seed run, and an aggregate summary. Inference timing excludes data transfer.
+
 \section{Results}
-\begin{table}[h]
-\centering
-\caption{Validation-selected test results for every model-dataset pair.}
-\begin{tabular}{llll}
-    \toprule
-Dataset & Model & Accuracy & Macro-F1 \\
-\midrule
-Amazon Computers & GATv2 & 0.377 & 0.086 \\
-Amazon Computers & GraphSAGE & 0.375 & 0.056 \\
-Amazon Computers & H2GCN & 0.375 & 0.055 \\
-Amazon Computers & MLP & 0.615 & 0.264 \\
-Amazon Computers & Random & 0.109 & 0.086 \\
-Roman-empire & GATv2 & 0.393 & 0.285 \\
-Roman-empire & GraphSAGE & 0.691 & 0.556 \\
-Roman-empire & H2GCN & 0.672 & 0.484 \\
-Roman-empire & MLP & 0.625 & 0.442 \\
-Roman-empire & Random & 0.057 & 0.051 \\
-WikiCS & GATv2 & 0.775 & 0.741 \\
-WikiCS & GraphSAGE & 0.709 & 0.526 \\
-WikiCS & H2GCN & 0.703 & 0.494 \\
-WikiCS & MLP & 0.692 & 0.572 \\
-WikiCS & Random & 0.105 & 0.091 \\
-\bottomrule
-\end{tabular}
-\end{table}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/benchmark_comparison.png}
-\caption{Accuracy and Macro-F1 across all model-dataset pairs.}
-\end{figure}
-\section{Roman-empire Analyses}
-Roman-empire is the largest dataset by node count. We use two analyses across the GNN and MLP models (excluding Random): representation visualization and robustness. The visualization samples nodes only for plotting; training and evaluation use the complete graph. Robustness removes undirected edge pairs symmetrically and injects Gaussian feature noise, with repeated perturbation runs.
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/roman_embedding_tsne.png}
-\caption{Sampled t-SNE view of penultimate representations on Roman-empire.}
-\end{figure}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/roman_robustness.png}
-\caption{Robustness curves on Roman-empire.}
-\end{figure}
-\section{Limitations and Reproducibility}
-The benchmark is transductive and uses full-batch message passing. t-SNE is qualitative rather than a metric of class separability. Results are hardware and software dependent, so the generated CSV files and checkpoint metadata should be treated as part of the result, not as optional supplements. Full runs use the configuration file; quick runs are explicitly marked in the experiment manifest.
-\section{Conclusion}
-The project is designed to test a structural hypothesis, not merely rank models. The final interpretation should emphasize whether performance changes with homophily, whether H2GCN's heterophily-aware design yields advantages on Roman-empire, and whether robustness failures arise from missing features, damaged topology, or the interaction of both.
+Populate tables and figures in the presentation/report from \texttt{results/tables/benchmark_summary.csv} after completing the planned split/seed runs. The checked-in benchmark CSVs predate the current study and represent a quick single-seed pipeline check; they are not final empirical evidence.
+
+\section{Limitations}
+This is a full-batch, transductive comparison; its GraphSAGE results should not be described as neighbor-sampled mini-batch results. Search is bounded and validation-selected, so it does not establish a global hyperparameter optimum. Runtime and memory measurements depend on hardware and software versions.
+
 \end{document}

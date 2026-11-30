@@ -52,17 +52,20 @@ DATASET_INFO = {
 #  Loading Functions
 # ──────────────────────────────────────────────────────────────
 
-def load_wikics(root='./data'):
+def load_wikics(root='./data', split_index=0):
     """
     Load WikiCS dataset with standard preprocessing.
-    Uses the first of 20 pre-defined train/val splits.
+    Uses one of the 20 official pre-defined train/validation splits.
+    The held-out test mask is shared by the official splits.
     """
+    if not 0 <= split_index < 20:
+        raise ValueError(f"WikiCS split_index must be in [0, 19], got {split_index}")
     dataset = WikiCS(root=f'{root}/WikiCS', is_undirected=True)
     data = dataset[0]
     
-    # WikiCS provides 20 splits — use the first one
-    data.train_mask = data.train_mask[:, 0]
-    data.val_mask = data.val_mask[:, 0]
+    # WikiCS provides 20 official train/validation splits.
+    data.train_mask = data.train_mask[:, split_index]
+    data.val_mask = data.val_mask[:, split_index]
     # test_mask is a single mask already
     if data.test_mask.dim() > 1:
         data.test_mask = data.test_mask[:, 0]
@@ -141,13 +144,14 @@ def load_roman_empire(root='./data'):
 #  Unified Loader
 # ──────────────────────────────────────────────────────────────
 
-def load_dataset(name, root='./data'):
+def load_dataset(name, root='./data', split_index=0):
     """
     Load a dataset by name with unified interface.
     
     Args:
         name: one of 'wikics', 'amazon-computers', 'roman-empire'
         root: root directory for downloaded data
+        split_index: official WikiCS split index (ignored by other loaders)
     
     Returns:
         data: PyG Data object with train_mask, val_mask, test_mask
@@ -161,7 +165,10 @@ def load_dataset(name, root='./data'):
     if name not in loaders:
         raise ValueError(f"Unknown dataset: {name}. Choose from {list(loaders.keys())}")
     
-    data = loaders[name](root)
+    if name == 'wikics':
+        data = load_wikics(root, split_index=split_index)
+    else:
+        data = loaders[name](root)
     return data
 
 

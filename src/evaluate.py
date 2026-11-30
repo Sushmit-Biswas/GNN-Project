@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import (
     accuracy_score, f1_score, classification_report,
-    confusion_matrix as sk_confusion_matrix
+    confusion_matrix as sk_confusion_matrix,
 )
 
 
@@ -62,7 +62,6 @@ def compute_all_metrics(model, data, mask=None):
     
     pred = eval_result['predictions'].numpy()
     true = eval_result['true_labels'].numpy()
-    
     metrics = {
         'accuracy': eval_result['accuracy'],
         'macro_f1': f1_score(true, pred, average='macro', zero_division=0),
@@ -209,7 +208,6 @@ def evaluate_with_feature_noise(model, data, noise_std, device, num_runs=5):
 def evaluate_with_label_scarcity(model_name, data, device, 
                                   train_fraction, seed=42, 
                                   max_epochs=300, patience=30,
-                                  lr=0.005, weight_decay=5e-4,
                                   **model_kwargs):
     """
     Train and evaluate a model using only a fraction of the training labels.
@@ -263,7 +261,7 @@ def evaluate_with_label_scarcity(model_name, data, device,
     ).to(device)
     
     data_dev = data_reduced.to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.005, weight_decay=5e-4)
     
     train_fn(model, data_dev, optimizer, max_epochs=max_epochs, 
             patience=patience, verbose=False)

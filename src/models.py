@@ -11,6 +11,26 @@ from torch_geometric.nn import GATv2Conv, SAGEConv
 from torch_geometric.utils import degree, remove_self_loops, scatter
 
 
+def _make_norm(kind, channels):
+    """Construct an optional feature normalization layer."""
+    if kind == "layer":
+        return nn.LayerNorm(channels)
+    if kind == "batch":
+        return nn.BatchNorm1d(channels)
+    if kind in (None, "none"):
+        return nn.Identity()
+    raise ValueError("normalization must be one of: 'layer', 'batch', 'none'")
+
+
+def _make_sage_conv(in_channels, out_channels, aggr):
+    """Build a PyG SAGEConv, including GraphSAGE's projected pool variant."""
+    if aggr == "pool":
+        return SAGEConv(in_channels, out_channels, aggr="max", project=True)
+    if aggr not in ("mean", "max", "lstm"):
+        raise ValueError("GraphSAGE aggr must be one of: 'mean', 'max', 'pool', 'lstm'")
+    return SAGEConv(in_channels, out_channels, aggr=aggr)
+
+
 # ──────────────────────────────────────────────────────────────
 #  Base Model
 # ──────────────────────────────────────────────────────────────
@@ -68,11 +88,13 @@ class GATv2Model(BaseGNN):
     """
     
     def __init__(self, in_channels, hidden_channels, out_channels,
-                 heads=8, dropout=0.6, num_layers=2):
+                 heads=8, dropout=0.6, num_layers=2,
+                 normalization="layer", residual=False):
         super().__init__()
         self.model_name = "GATv2"
         self.dropout = dropout
         self.num_layers = num_layers
+        self.residual = residual
         
         self.convs = nn.ModuleList()
         self.norms = nn.ModuleList()
@@ -82,7 +104,12 @@ class GATv2Model(BaseGNN):
             GATv2Conv(in_channels, hidden_channels, heads=heads, 
                       dropout=dropout, concat=True)
         )
-        self.norms.append(nn.LayerNorm(hidden_channels * heads))
+        self.norms.append(_make_norm(normalization, hidden_channels * heads))
+        self.skips = nn.ModuleList([
+            nn.Linear(in_channels, hidden_channels * heads, bias=False)
+            if residual and in_channels != hidden_channels * heads
+            else (nn.Identity() if residual else None)
+        ])
         
         # Intermediate layers (if num_layers > 2)
         for _ in range(num_layers - 2):
@@ -90,7 +117,8 @@ class GATv2Model(BaseGNN):
                 GATv2Conv(hidden_channels * heads, hidden_channels, 
                           heads=heads, dropout=dropout, concat=True)
             )
-            self.norms.append(nn.LayerNorm(hidden_channels * heads))
+            self.norms.append(_make_norm(normalization, hidden_channels * heads))
+            self.skips.append(nn.Identity() if residual else None)
         
         # Final layer: single-head, no concatenation
         self.convs.append(
@@ -100,7 +128,10 @@ class GATv2Model(BaseGNN):
     
     def forward(self, x, edge_index):
         for i in range(self.num_layers - 1):
+            residual_input = x
             x = self.convs[i](x, edge_index)
+            if self.residual:
+                x = x + self.skips[i](residual_input)
             x = self.norms[i](x)
             x = F.elu(x)
             x = F.dropout(x, p=self.dropout, training=self.training)
@@ -112,7 +143,10 @@ class GATv2Model(BaseGNN):
         """Extract embeddings from the penultimate layer."""
         with torch.no_grad():
             for i in range(self.num_layers - 1):
+                residual_input = x
                 x = self.convs[i](x, edge_index)
+                if self.residual:
+                    x = x + self.skips[i](residual_input)
                 x = self.norms[i](x)
                 x = F.elu(x)
             return x
@@ -130,39 +164,51 @@ class GraphSAGEModel(BaseGNN):
       Input → SAGEConv → LayerNorm → ReLU → Dropout
             → SAGEConv → LogSoftmax
     
-    Key innovation: Learns aggregation functions over sampled neighborhoods
-    instead of using the full adjacency matrix. Uses mean/pool/LSTM
-    aggregators. Supports inductive learning on unseen nodes.
+    Key innovation: Learns an aggregation function over neighborhoods.
+    SAGEConv supports mean/max/pool/LSTM aggregators. Neighbor sampling is
+    performed by a loader when desired; this project currently supplies the
+    full graph for transductive full-batch execution.
     
     Paper: "Inductive Representation Learning on Large Graphs"
            (Hamilton et al., NeurIPS 2017)
     """
     
     def __init__(self, in_channels, hidden_channels, out_channels,
-                 dropout=0.5, num_layers=2, aggr='mean'):
+                 dropout=0.5, num_layers=2, aggr='mean',
+                 normalization="layer", residual=False):
         super().__init__()
         self.model_name = "GraphSAGE"
         self.dropout = dropout
         self.num_layers = num_layers
+        self.residual = residual
         
         self.convs = nn.ModuleList()
         self.norms = nn.ModuleList()
         
         # First layer
-        self.convs.append(SAGEConv(in_channels, hidden_channels, aggr=aggr))
-        self.norms.append(nn.LayerNorm(hidden_channels))
+        self.convs.append(_make_sage_conv(in_channels, hidden_channels, aggr))
+        self.norms.append(_make_norm(normalization, hidden_channels))
+        self.skips = nn.ModuleList([
+            nn.Linear(in_channels, hidden_channels, bias=False)
+            if residual and in_channels != hidden_channels
+            else (nn.Identity() if residual else None)
+        ])
         
         # Intermediate layers
         for _ in range(num_layers - 2):
-            self.convs.append(SAGEConv(hidden_channels, hidden_channels, aggr=aggr))
-            self.norms.append(nn.LayerNorm(hidden_channels))
+            self.convs.append(_make_sage_conv(hidden_channels, hidden_channels, aggr))
+            self.norms.append(_make_norm(normalization, hidden_channels))
+            self.skips.append(nn.Identity() if residual else None)
         
         # Final layer
-        self.convs.append(SAGEConv(hidden_channels, out_channels, aggr=aggr))
+        self.convs.append(_make_sage_conv(hidden_channels, out_channels, aggr))
     
     def forward(self, x, edge_index):
         for i in range(self.num_layers - 1):
+            residual_input = x
             x = self.convs[i](x, edge_index)
+            if self.residual:
+                x = x + self.skips[i](residual_input)
             x = self.norms[i](x)
             x = F.relu(x)
             x = F.dropout(x, p=self.dropout, training=self.training)
@@ -174,7 +220,10 @@ class GraphSAGEModel(BaseGNN):
         """Extract embeddings from the penultimate layer."""
         with torch.no_grad():
             for i in range(self.num_layers - 1):
+                residual_input = x
                 x = self.convs[i](x, edge_index)
+                if self.residual:
+                    x = x + self.skips[i](residual_input)
                 x = self.norms[i](x)
                 x = F.relu(x)
             return x
@@ -186,7 +235,7 @@ class GraphSAGEModel(BaseGNN):
 
 class H2GCNModel(BaseGNN):
     """
-    H2GCN: Beyond Homophily in Graph Neural Networks.
+    H2GCN-inspired full-batch variant: Beyond Homophily in Graph Neural Networks.
     
     Architecture:
       1. Feature projection: X → H_0 via linear layer
@@ -201,12 +250,15 @@ class H2GCNModel(BaseGNN):
         "similar nodes at distance 2" pattern common in heterophilic graphs
       - Combines intermediate representations via concatenation
     
+    This implementation is a lightweight approximation, not an exact reproduction
+    of the paper's preprocessed disjoint higher-order adjacency operators.
+
     Paper: "Beyond Homophily in Graph Neural Networks: Current Limitations
            and Effective Designs" (Zhu et al., NeurIPS 2020)
     """
     
     def __init__(self, in_channels, hidden_channels, out_channels,
-                 dropout=0.5, num_rounds=2):
+                 dropout=0.5, num_rounds=2, normalization="layer"):
         super().__init__()
         self.model_name = "H2GCN"
         self.dropout = dropout
@@ -214,7 +266,7 @@ class H2GCNModel(BaseGNN):
         
         # Feature projection
         self.proj = nn.Linear(in_channels, hidden_channels)
-        self.proj_norm = nn.LayerNorm(hidden_channels)
+        self.proj_norm = _make_norm(normalization, hidden_channels)
         
         # Final classifier takes concatenated embeddings:
         # ego (hidden) + num_rounds * (1-hop hidden + 2-hop hidden)
@@ -292,27 +344,38 @@ class MLPModel(BaseGNN):
     """
     
     def __init__(self, in_channels, hidden_channels, out_channels,
-                 dropout=0.5, num_layers=2):
+                 dropout=0.5, num_layers=2, normalization="layer",
+                 residual=False):
         super().__init__()
         self.model_name = "MLP"
         self.dropout = dropout
+        self.residual = residual
         
         self.lins = nn.ModuleList()
         self.norms = nn.ModuleList()
         
         self.lins.append(nn.Linear(in_channels, hidden_channels))
-        self.norms.append(nn.LayerNorm(hidden_channels))
+        self.norms.append(_make_norm(normalization, hidden_channels))
+        self.skips = nn.ModuleList([
+            nn.Linear(in_channels, hidden_channels, bias=False)
+            if residual and in_channels != hidden_channels
+            else (nn.Identity() if residual else None)
+        ])
         
         for _ in range(num_layers - 2):
             self.lins.append(nn.Linear(hidden_channels, hidden_channels))
-            self.norms.append(nn.LayerNorm(hidden_channels))
+            self.norms.append(_make_norm(normalization, hidden_channels))
+            self.skips.append(nn.Identity() if residual else None)
         
         self.lins.append(nn.Linear(hidden_channels, out_channels))
     
     def forward(self, x, edge_index):
         # edge_index is accepted but ignored (unified interface)
         for i in range(len(self.lins) - 1):
+            residual_input = x
             x = self.lins[i](x)
+            if self.residual:
+                x = x + self.skips[i](residual_input)
             x = self.norms[i](x)
             x = F.relu(x)
             x = F.dropout(x, p=self.dropout, training=self.training)
@@ -324,7 +387,10 @@ class MLPModel(BaseGNN):
         """Extract embeddings from the penultimate layer."""
         with torch.no_grad():
             for i in range(len(self.lins) - 1):
+                residual_input = x
                 x = self.lins[i](x)
+                if self.residual:
+                    x = x + self.skips[i](residual_input)
                 x = self.norms[i](x)
                 x = F.relu(x)
             return x
@@ -363,10 +429,13 @@ class RandomModel(BaseGNN):
 #  Model Factory
 # ──────────────────────────────────────────────────────────────
 
+from .polynormer import PolynormerModel
+
 MODEL_REGISTRY = {
     'gatv2': GATv2Model,
     'graphsage': GraphSAGEModel,
     'h2gcn': H2GCNModel,
+    'polynormer': PolynormerModel,
     'mlp': MLPModel,
     'random': RandomModel,
 }
@@ -396,6 +465,11 @@ def create_model(model_name, in_channels, num_classes, **kwargs):
         'gatv2': {'hidden_channels': 64, 'heads': 8, 'dropout': 0.6},
         'graphsage': {'hidden_channels': 64, 'dropout': 0.5},
         'h2gcn': {'hidden_channels': 64, 'dropout': 0.5, 'num_rounds': 2},
+        'polynormer': {
+            'hidden_channels': 32, 'local_layers': 3, 'global_layers': 1,
+            'heads': 2, 'dropout': 0.3, 'global_dropout': 0.5,
+            'in_dropout': 0.15, 'beta': 0.5,
+        },
         'mlp': {'hidden_channels': 64, 'dropout': 0.5},
         'random': {},
     }

@@ -1,0 +1,1464 @@
+{
+  "dataset": "WikiCS",
+  "quick": false,
+  "device": "cuda",
+  "started_utc": "2026-11-27T15:21:06.327286+00:00",
+  "total_wall_seconds": 5526.777546464,
+  "python_version": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "hostname": "feffad7408c8",
+  "torch_version": "2.14.1+cu130",
+  "torch_geometric_version": "2.8.1",
+  "cuda_version": "13.0",
+  "gpu_name": "Tesla T4",
+  "splits": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "seeds": [
+    42,
+    123,
+    456,
+    789,
+    1024
+  ],
+  "num_final_runs": 100,
+  "final_max_epochs": 500,
+  "final_patience": 50,
+  "tuning_trials_per_model_split": 24,
+  "tuning_max_epochs": 200,
+  "tuning_patience": 30,
+  "models": [
+    "gatv2"
+  ],
+  "model_selection": "gatv2",
+  "batch_mode": "full_batch",
+  "fanout": "not used: full-batch transductive training; all 1-hop neighbors are aggregated",
+  "primary_metric": "macro_f1",
+  "tuning_metric": "validation macro_f1",
+  "reported_metrics": [
+    "macro_f1",
+    "accuracy"
+  ],
+  "test_used_for_selection": false,
+  "validation_tuning": {
+    "0:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0,
+        "dropout": 0.5,
+        "hidden_channels": 64,
+        "normalization": "none",
+        "residual": false,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8056846488356987,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "none",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": false,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 171.41620508699975
+      },
+      "trials": 24
+    },
+    "1:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0.001,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 1,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.791932412839075,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 1,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 238.87274615400065
+      },
+      "trials": 24
+    },
+    "2:gatv2": {
+      "selected_config": {
+        "lr": 0.001,
+        "weight_decay": 0.0005,
+        "dropout": 0.5,
+        "hidden_channels": 64,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 1,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8075188846983675,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.001,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 1,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 240.9702934730003
+      },
+      "trials": 24
+    },
+    "3:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.0005,
+        "dropout": 0.5,
+        "hidden_channels": 16,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7936588190512567,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 16,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 174.05389196800024
+      },
+      "trials": 24
+    },
+    "4:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.001,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8011204578590622,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 213.33322258999942
+      },
+      "trials": 24
+    },
+    "5:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.001,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "none",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7888386647138936,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "none",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 195.6179010300002
+      },
+      "trials": 24
+    },
+    "6:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0.0005,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "batch",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7769525572454353,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "batch",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 168.0936893930002
+      },
+      "trials": 24
+    },
+    "7:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0.0005,
+        "dropout": 0.7,
+        "hidden_channels": 32,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7881311322826905,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.7,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 168.3292135300003
+      },
+      "trials": 24
+    },
+    "8:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0,
+        "dropout": 0.7,
+        "hidden_channels": 16,
+        "normalization": "none",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8105862024483201,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.7,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 16,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "none",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 197.6582096979996
+      },
+      "trials": 24
+    },
+    "9:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0,
+        "dropout": 0.7,
+        "hidden_channels": 32,
+        "normalization": "layer",
+        "residual": false,
+        "heads": 1,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7724063028334984,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.7,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": false,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 1,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 182.80931424200026
+      },
+      "trials": 24
+    },
+    "10:gatv2": {
+      "selected_config": {
+        "lr": 0.001,
+        "weight_decay": 0,
+        "dropout": 0.5,
+        "hidden_channels": 64,
+        "normalization": "batch",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8051376965225414,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.001,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "batch",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 207.12393738199808
+      },
+      "trials": 24
+    },
+    "11:gatv2": {
+      "selected_config": {
+        "lr": 0.001,
+        "weight_decay": 0,
+        "dropout": 0.3,
+        "hidden_channels": 64,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8038192686129513,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.001,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.3,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 221.65556763100085
+      },
+      "trials": 24
+    },
+    "12:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0,
+        "dropout": 0.3,
+        "hidden_channels": 64,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7908293032870406,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.3,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 199.25361486100155
+      },
+      "trials": 24
+    },
+    "13:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "none",
+        "residual": false,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8060032247624358,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "none",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": false,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 179.61257880599896
+      },
+      "trials": 24
+    },
+    "14:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0.0005,
+        "dropout": 0.5,
+        "hidden_channels": 32,
+        "normalization": "none",
+        "residual": true,
+        "heads": 2,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7989334971979967,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 32,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "none",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 2,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 223.52377882800192
+      },
+      "trials": 24
+    },
+    "15:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.001,
+        "dropout": 0.7,
+        "hidden_channels": 64,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7939809181996262,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.7,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 220.0694552210016
+      },
+      "trials": 24
+    },
+    "16:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.001,
+        "dropout": 0.5,
+        "hidden_channels": 64,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7946480001635741,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 64,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 227.22741337000298
+      },
+      "trials": 24
+    },
+    "17:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0.0005,
+        "dropout": 0.5,
+        "hidden_channels": 16,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.8029946941253359,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.0005,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.5,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 16,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 193.7116739139974
+      },
+      "trials": 24
+    },
+    "18:gatv2": {
+      "selected_config": {
+        "lr": 0.01,
+        "weight_decay": 0.001,
+        "dropout": 0.3,
+        "hidden_channels": 16,
+        "normalization": "batch",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7962012932628177,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.01,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0.001,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.3,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 16,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "batch",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 214.2576275069996
+      },
+      "trials": 24
+    },
+    "19:gatv2": {
+      "selected_config": {
+        "lr": 0.003,
+        "weight_decay": 0,
+        "dropout": 0.7,
+        "hidden_channels": 16,
+        "normalization": "layer",
+        "residual": true,
+        "heads": 4,
+        "num_layers": 2
+      },
+      "best_validation_macro_f1": 0.7829769106977031,
+      "search_details": {
+        "configured_candidate_count": 1458,
+        "trials_run": 24,
+        "search_exhaustive": false,
+        "selected_values": {
+          "lr": {
+            "value": 0.003,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "weight_decay": {
+            "value": 0,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "dropout": {
+            "value": 0.7,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "hidden_channels": {
+            "value": 16,
+            "at_tested_minimum": true,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "normalization": {
+            "value": "layer",
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "residual": {
+            "value": true,
+            "at_tested_minimum": false,
+            "at_tested_maximum": false,
+            "inside_configured_grid": true
+          },
+          "heads": {
+            "value": 4,
+            "at_tested_minimum": false,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          },
+          "num_layers": {
+            "value": 2,
+            "at_tested_minimum": true,
+            "at_tested_maximum": true,
+            "inside_configured_grid": true
+          }
+        },
+        "tuning_seconds_total": 213.17061741399903
+      },
+      "trials": 24
+    }
+  }
+}

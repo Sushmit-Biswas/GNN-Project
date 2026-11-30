@@ -1,58 +1,48 @@
-"""Reproducible command-line runner for Project-2026 (works on CPU, NVIDIA CUDA GPU, and Google Colab)."""
+"""Reproducible WikiCS benchmark for GATv2, GraphSAGE, and H2GCN."""
 from __future__ import annotations
 
 import argparse
-import inspect
+import gc
 import itertools
 import json
+import math
+import platform
+import random
+import socket
+import sys
 import time
+import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
-import seaborn as sns
 import torch
+import torch_geometric
 import yaml
-from sklearn.manifold import TSNE
+
+# PyG emits this optional-acceleration advisory repeatedly during GraphSAGE
+# max/pool tuning. The native PyTorch fallback remains correct; hide the noise.
+warnings.filterwarnings(
+    "ignore",
+    message=r"The usage of .* can be accelerated via the 'torch-scatter' package, but it was not found",
+    category=UserWarning,
+)
 
 from src.datasets import load_dataset
-from src.evaluate import (
-    compute_all_metrics,
-    evaluate_with_edge_dropout,
-    evaluate_with_feature_noise,
-    evaluate_with_label_scarcity,
-)
-from src.models import create_model, get_all_model_names
+from src.evaluate import compute_all_metrics
+from src.models import create_model
 from src.train import train
 from src.utils import count_parameters, set_seed
 
 ROOT = Path(__file__).resolve().parent
-RESULTS = ROOT / "results"
-TABLES = RESULTS / "tables"
-PLOTS = RESULTS / "plots"
-MODELS = RESULTS / "models"
-
-DATASET_ORDER = ["amazon-computers", "wikics", "roman-empire"]
-
+TABLES = ROOT / "results" / "tables"
+PLOTS = ROOT / "results" / "plots"
+MODELS = ROOT / "results" / "models" / "wikics"
+MODEL_NAMES = ("gatv2", "graphsage", "h2gcn", "polynormer")
 MODEL_LABELS = {
-    "gatv2": "GATv2",
-    "graphsage": "GraphSAGE",
-    "h2gcn": "H2GCN",
-    "mlp": "MLP",
-    "random": "Random",
-}
-
-TRAINABLE_MODELS = ["gatv2", "graphsage", "h2gcn", "mlp"]
-
-PLOT_COLORS = {
-    "GATv2": "#1b4965",
-    "GraphSAGE": "#2a9d8f",
-    "H2GCN": "#e76f51",
-    "MLP": "#ca6702",
-    "Random": "#6c757d",
+    "gatv2": "GATv2", "graphsage": "GraphSAGE", "h2gcn": "H2GCN",
+    "polynormer": "Polynormer",
 }
 
 
@@ -61,709 +51,512 @@ def load_config():
         return yaml.safe_load(handle)
 
 
-def resolve_device(requested_device: str | None, cfg: dict) -> torch.device:
-    device_name = requested_device or cfg["global"].get("device", "auto")
-    if device_name == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA requested via --device cuda, but torch.cuda.is_available() is False.")
-    use_cuda = device_name == "cuda" or (device_name == "auto" and torch.cuda.is_available())
-    device = torch.device("cuda" if use_cuda else "cpu")
+def sync_device(device):
     if device.type == "cuda":
-        props = torch.cuda.get_device_properties(0)
-        print(f"Using GPU: {torch.cuda.get_device_name(0)} ({props.total_memory / 1e9:.1f} GB VRAM)")
-    else:
-        print("Using CPU")
-    return device
+        torch.cuda.synchronize(device)
 
 
-def make_tsne(perplexity: int = 30, max_iter: int = 1000, random_state: int = 42) -> TSNE:
-    """Create TSNE compatible with both older (n_iter) and newer (max_iter) scikit-learn."""
-    sig = inspect.signature(TSNE.__init__).parameters
-    kwargs = {
-        "n_components": 2,
-        "perplexity": perplexity,
-        "random_state": random_state,
-        "init": "pca",
-    }
-    if "max_iter" in sig:
-        kwargs["max_iter"] = max_iter
-    elif "n_iter" in sig:
-        kwargs["n_iter"] = max_iter
-    return TSNE(**kwargs)
+def append_csv_rows(path, rows):
+    """Persist completed experiment records incrementally for interrupted runs."""
+    if not rows:
+        return
+    pd.DataFrame(rows).to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
-def model_kwargs(model_name: str, config: dict, quick: bool, overrides: dict | None = None) -> dict:
-    params = dict(config["models"][model_name])
-    params.update(overrides or {})
+def model_kwargs(model_name, cfg, selected):
+    params = dict(cfg["models"][model_name])
+    params.update(selected)
     params.pop("lr", None)
     params.pop("weight_decay", None)
-    if quick:
-        params["hidden_channels"] = min(params.get("hidden_channels", 64), 32)
-        if "heads" in params:
-            params["heads"] = min(params["heads"], 4)
+    if model_name == "polynormer":
+        params.pop("local_epochs", None)
+        params.pop("global_epochs", None)
     return params
 
 
-def tune_pair(model_name: str, data, device: torch.device, cfg: dict, quick: bool, skip_tuning: bool = False):
-    """Select hyperparameters using validation accuracy only (never test_mask)."""
-    defaults = dict(cfg["models"][model_name])
-    if model_name == "random":
-        return {}, []
-    if skip_tuning:
-        selected = {
-            k: defaults[k]
-            for k in ("lr", "weight_decay", "dropout", "hidden_channels")
-            if k in defaults
+def candidate_configs(model_name, cfg, quick, trials, seed):
+    """Sample a reproducible, bounded Cartesian search space."""
+    search = cfg["tuning"]["quick" if quick else "full"]
+    if model_name == "polynormer":
+        keys = [
+            "lr", "weight_decay", "hidden_channels", "heads", "local_layers",
+            "global_layers", "in_dropout", "dropout", "global_dropout", "beta",
+            "local_epochs", "global_epochs",
+        ]
+    else:
+        keys = ["lr", "weight_decay", "dropout", "hidden_channels", "normalization", "residual"]
+    if model_name == "h2gcn":
+        keys.remove("residual")
+    model_search = search.get("model", {}).get(model_name, {})
+    if model_name != "polynormer":
+        keys.extend(model_search)
+        keys = [key for key in keys if key in search] + list(model_search)
+    else:
+        keys = [key for key in keys if key in search or key in model_search]
+    values = [search[key] if key in search else model_search[key] for key in keys]
+    combinations = [dict(zip(keys, row)) for row in itertools.product(*values)]
+    random.Random(seed).shuffle(combinations)
+    safe_candidate = {key: search[key][0] for key in keys if key in search}
+    if model_name == "polynormer":
+        safe_candidate.update({key: model_search[key][0] for key in model_search})
+    elif model_name == "gatv2":
+        safe_candidate.update({"heads": model_search["heads"][0],
+                               "num_layers": model_search["num_layers"][0],
+                               "residual": search["residual"][0]})
+    elif model_name == "graphsage":
+        safe_candidate.update({"aggr": model_search["aggr"][0],
+                               "num_layers": model_search["num_layers"][0],
+                               "residual": search["residual"][0]})
+    elif model_name == "h2gcn":
+        safe_candidate["num_rounds"] = model_search["num_rounds"][0]
+    combinations = [safe_candidate] + [item for item in combinations if item != safe_candidate]
+    trial_limit = max(1, min(trials, len(combinations)))
+    return combinations[:trial_limit], search
+
+
+def describe_search(model_name, cfg, quick, selected, trials_run):
+    """Describe configured coverage and whether selected values hit numeric endpoints."""
+    search = cfg["tuning"]["quick" if quick else "full"]
+    if model_name == "polynormer":
+        keys = [
+            "lr", "weight_decay", "hidden_channels", "heads", "local_layers",
+            "global_layers", "in_dropout", "dropout", "global_dropout", "beta",
+            "local_epochs", "global_epochs",
+        ]
+    else:
+        keys = ["lr", "weight_decay", "dropout", "hidden_channels", "normalization", "residual"]
+        if model_name == "h2gcn":
+            keys.remove("residual")
+    model_search = search.get("model", {}).get(model_name, {})
+    if model_name != "polynormer":
+        keys = [key for key in keys if key in search] + list(model_search)
+    else:
+        keys = [key for key in keys if key in search or key in model_search]
+    grid = {key: (search[key] if key in search else model_search[key]) for key in keys}
+    total_candidates = math.prod(len(values) for values in grid.values())
+    boundary_hits = {}
+    for key, values in grid.items():
+        value = selected[key]
+        numeric_values = [item for item in values if isinstance(item, (int, float)) and not isinstance(item, bool)]
+        boundary_hits[key] = {
+            "value": value,
+            "at_tested_minimum": bool(numeric_values and value == min(numeric_values)),
+            "at_tested_maximum": bool(numeric_values and value == max(numeric_values)),
+            "inside_configured_grid": value in values,
         }
-        return selected, []
-
-    grid = cfg["tuning"]["quick" if quick else "full"]
-    lrs = grid.get("lr", [defaults.get("lr", 0.005)])
-    wds = grid.get("weight_decay", [defaults.get("weight_decay", 5e-4)])
-    dropouts = grid.get("dropout", [defaults.get("dropout", 0.5)])
-    hiddens = grid.get("hidden_channels", [defaults.get("hidden_channels", 64)])
-    tune_epochs = int(grid.get("max_epochs", 15 if quick else 150))
-    tune_patience = int(grid.get("patience", 5 if quick else 20))
-
-    combos = list(itertools.product(lrs, wds, dropouts, hiddens))
-    best_score = -1.0
-    best = {}
-    trial_rows = []
-    data_device = data.to(device)
-
-    for lr, wd, dropout, hidden in combos:
-        candidate = {
-            "lr": float(lr),
-            "weight_decay": float(wd),
-            "dropout": float(dropout),
-            "hidden_channels": int(hidden),
-        }
-        set_seed(42)
-        kwargs = model_kwargs(model_name, cfg, quick, candidate)
-        model = create_model(model_name, data.num_node_features, data.num_classes, **kwargs).to(device)
-        optimizer = torch.optim.Adam(model.parameters(), lr=candidate["lr"], weight_decay=candidate["weight_decay"])
-        history = train(model, data_device, optimizer, max_epochs=tune_epochs, patience=tune_patience, verbose=False)
-        val_acc = float(history["best_val_acc"])
-        trial_rows.append({
-            "dataset": data.dataset_name,
-            "model": MODEL_LABELS[model_name],
-            "model_key": model_name,
-            **candidate,
-            "val_accuracy": val_acc,
-            "epochs": history["total_epochs"],
-        })
-        if val_acc > best_score:
-            best_score = val_acc
-            best = candidate.copy()
-
-    print(
-        f"  Tuned {MODEL_LABELS[model_name]} on {data.dataset_name} "
-        f"({len(combos)} configs) -> val_acc={best_score:.4f} | {best}"
-    )
-    return best, trial_rows
-
-
-def compute_macro_f1(prediction: torch.Tensor, true: torch.Tensor) -> float:
-    classes = torch.unique(true)
-    f1_values = []
-    for label in classes:
-        tp = ((prediction == label) & (true == label)).sum().item()
-        fp = ((prediction == label) & (true != label)).sum().item()
-        fn = ((prediction != label) & (true == label)).sum().item()
-        precision = tp / (tp + fp) if tp + fp else 0.0
-        recall = tp / (tp + fn) if tp + fn else 0.0
-        f1_values.append(2 * precision * recall / (precision + recall) if precision + recall else 0.0)
-    return float(np.mean(f1_values))
-
-
-def train_one(model_name: str, data, device: torch.device, cfg: dict, seed: int, quick: bool, overrides: dict | None = None):
-    set_seed(seed)
-    params = cfg["models"][model_name]
-    selected = dict(overrides or {})
-    kwargs = model_kwargs(model_name, cfg, quick, selected)
-    model = create_model(model_name, data.num_node_features, data.num_classes, **kwargs).to(device)
-    data_device = data.to(device)
-
-    if model_name == "random":
-        model.eval()
-        with torch.no_grad():
-            output = model(data_device.x, data_device.edge_index)
-            mask = data_device.test_mask
-            prediction = output[mask].argmax(dim=1)
-            true = data_device.y[mask]
-            accuracy = (prediction == true).float().mean().item()
-            macro_f1 = compute_macro_f1(prediction, true)
-        return {
-            "dataset": data.dataset_name,
-            "model": MODEL_LABELS[model_name],
-            "model_key": model_name,
-            "seed": seed,
-            "accuracy": accuracy,
-            "macro_f1": macro_f1,
-            "best_val_accuracy": 0.0,
-            "epochs": 0,
-            "seconds": 0.0,
-            "parameters": 0,
-            "checkpoint": "",
-            "selected_lr": None,
-            "selected_weight_decay": None,
-            "selected_dropout": None,
-            "selected_hidden_channels": None,
-        }, model, data_device, None
-
-    lr = float(selected.get("lr", params.get("lr", 0.005)))
-    weight_decay = float(selected.get("weight_decay", params.get("weight_decay", 5e-4)))
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
-
-    epochs = 30 if quick else int(cfg["global"]["max_epochs"])
-    patience = 8 if quick else int(cfg["global"]["patience"])
-    start = time.perf_counter()
-    history = train(model, data_device, optimizer, max_epochs=epochs, patience=patience, verbose=False)
-    elapsed = time.perf_counter() - start
-
-    model.eval()
-    with torch.no_grad():
-        output = model(data_device.x, data_device.edge_index)
-        mask = data_device.test_mask
-        prediction = output[mask].argmax(dim=1)
-        true = data_device.y[mask]
-        accuracy = (prediction == true).float().mean().item()
-        macro_f1 = compute_macro_f1(prediction, true)
-
-    checkpoint = {
-        "model_state": model.state_dict(),
-        "model_name": model_name,
-        "dataset": data.dataset_name,
-        "seed": seed,
-        "model_kwargs": kwargs,
-        "lr": lr,
-        "weight_decay": weight_decay,
-        "best_val_accuracy": history["best_val_acc"],
-    }
-    checkpoint_path = MODELS / data.dataset_name.lower().replace(" ", "_") / model_name / f"seed_{seed}.pt"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(checkpoint, checkpoint_path)
-
     return {
-        "dataset": data.dataset_name,
-        "model": MODEL_LABELS[model_name],
-        "model_key": model_name,
-        "seed": seed,
-        "accuracy": accuracy,
-        "macro_f1": macro_f1,
-        "best_val_accuracy": history["best_val_acc"],
-        "epochs": history["total_epochs"],
-        "seconds": elapsed,
-        "parameters": count_parameters(model)[1],
-        "checkpoint": str(checkpoint_path.relative_to(ROOT)),
-        "selected_lr": lr,
-        "selected_weight_decay": weight_decay,
-        "selected_dropout": float(kwargs.get("dropout", 0.0)),
-        "selected_hidden_channels": int(kwargs.get("hidden_channels", 0)),
-    }, model, data_device, history
+        "configured_candidate_count": total_candidates,
+        "trials_run": trials_run,
+        "search_exhaustive": trials_run == total_candidates,
+        "selected_values": boundary_hits,
+    }
 
 
-def save_benchmark_plot(summary: pd.DataFrame):
-    model_order = [MODEL_LABELS[m] for m in get_all_model_names()]
-    dataset_order = ["Amazon Computers", "WikiCS", "Roman-empire"]
-    colors = [PLOT_COLORS[m] for m in model_order]
+def tune_pair(model_name, data, device, cfg, split, quick, trials):
+    """Choose all model and optimizer settings on validation data only."""
+    candidates, search = candidate_configs(model_name, cfg, quick, trials, 4200 + split)
+    records, best_config, best_score = [], None, -1.0
+    data_device = data.to(device)
+    tune_seed = 42 + split
 
-    fig, axes = plt.subplots(1, 2, figsize=(15, 5.5), constrained_layout=True)
-    for metric, std_col, axis, title in [
-        ("accuracy", "accuracy_std", axes[0], "Test Accuracy (mean ± std)"),
-        ("macro_f1", "macro_f1_std", axes[1], "Macro-F1 (mean ± std)"),
-    ]:
-        pivot_mean = summary.pivot(index="dataset", columns="model", values=metric).reindex(
-            index=dataset_order, columns=model_order
-        )
-        pivot_std = summary.pivot(index="dataset", columns="model", values=std_col).reindex(
-            index=dataset_order, columns=model_order
-        )
-        pivot_mean.plot(
-            kind="bar",
-            yerr=pivot_std,
-            ax=axis,
-            width=0.78,
-            color=colors,
-            capsize=3,
-            edgecolor="white",
-            error_kw={"elinewidth": 1.0},
-        )
-        axis.set_title(title, fontweight="bold")
-        axis.set_xlabel("")
-        axis.set_ylabel("Score")
-        axis.set_ylim(0, 1.05)
-        axis.grid(axis="y", alpha=0.25)
-        axis.legend(title="", fontsize=8, loc="upper right")
-        axis.tick_params(axis="x", rotation=15)
-
-    fig.savefig(PLOTS / "benchmark_comparison.png", dpi=180)
-    plt.close(fig)
-
-
-def save_training_curves(histories: dict):
-    """Plot train/val accuracy curves (first seed) across datasets and trainable models."""
-    datasets_present = [d for d in ["Amazon Computers", "WikiCS", "Roman-empire"] if d in histories]
-    if not datasets_present:
-        return
-    fig, axes = plt.subplots(len(TRAINABLE_MODELS), len(datasets_present), figsize=(16, 12), constrained_layout=True)
-    for i, mkey in enumerate(TRAINABLE_MODELS):
-        label = MODEL_LABELS[mkey]
-        color = PLOT_COLORS[label]
-        for j, dlabel in enumerate(datasets_present):
-            ax = axes[i][j]
-            hist = histories[dlabel].get(mkey)
-            if hist is None:
-                ax.axis("off")
-                continue
-            epochs = range(1, len(hist["train_acc"]) + 1)
-            ax.plot(epochs, hist["train_acc"], linestyle="--", color=color, alpha=0.55, label="Train Acc")
-            ax.plot(epochs, hist["val_acc"], linewidth=2.0, color=color, label="Val Acc")
-            if hist["best_epoch"] > 0:
-                ax.axvline(hist["best_epoch"], color="gray", linestyle=":", alpha=0.7)
-            ax.set_title(f"{label} — {dlabel}", fontsize=10, fontweight="bold")
-            ax.set_ylim(0, 1.02)
-            ax.grid(alpha=0.25)
-            if i == len(TRAINABLE_MODELS) - 1:
-                ax.set_xlabel("Epoch")
-            if j == 0:
-                ax.set_ylabel("Accuracy")
-            if i == 0 and j == 0:
-                ax.legend(fontsize=8, loc="lower right")
-    fig.suptitle("Training & Validation Accuracy Curves (Seed 42)", fontsize=14, fontweight="bold")
-    fig.savefig(PLOTS / "training_curves.png", dpi=180)
-    plt.close(fig)
-
-
-def save_visualisation(model_records: dict, data, cfg: dict):
-    """Milestone 3 Analysis 1: t-SNE, misclassified overlay, confusion matrices, per-class F1 on Roman-empire."""
-    viz_models = {k: v for k, v in model_records.items() if k != "random"}
-    n = len(viz_models)
-    if n == 0:
-        return
-
-    tsne_cfg = cfg.get("visualization", {}).get("tsne", {})
-    perplexity = int(tsne_cfg.get("perplexity", 30))
-    max_iter = int(tsne_cfg.get("max_iter", tsne_cfg.get("n_iter", 1000)))
-    random_state = int(tsne_cfg.get("random_state", 42))
-
-    sample_size = min(4000, data.num_nodes)
-    rng = np.random.default_rng(42)
-    sample = rng.choice(data.num_nodes, sample_size, replace=False)
-
-    embeddings_2d = {}
-    metrics_map = {}
-    for model_name, model in viz_models.items():
-        model.eval()
-        emb = model.get_embeddings(data.x, data.edge_index).detach().cpu().numpy()
-        embeddings_2d[model_name] = make_tsne(
-            perplexity=perplexity, max_iter=max_iter, random_state=random_state
-        ).fit_transform(emb[sample])
-        metrics_map[model_name] = compute_all_metrics(model, data)
-
-    y_sample = data.y[sample].cpu().numpy()
-    test_mask_full = data.test_mask.cpu().numpy()
-    test_mask_sample = test_mask_full[sample]
-    y_full = data.y.cpu().numpy()
-
-    # 1) Ground-truth colored t-SNE
-    fig, axes = plt.subplots(1, n, figsize=(5 * n, 5), constrained_layout=True)
-    if n == 1:
-        axes = [axes]
-    for axis, (model_name, proj) in zip(axes, embeddings_2d.items()):
-        m = metrics_map[model_name]
-        axis.scatter(proj[:, 0], proj[:, 1], c=y_sample, s=6, cmap="tab20", alpha=0.7)
-        axis.set_title(
-            f"{MODEL_LABELS[model_name]}\nAcc: {m['accuracy']:.3f} | F1: {m['macro_f1']:.3f}",
-            fontweight="bold",
-        )
-        axis.set_xticks([])
-        axis.set_yticks([])
-    fig.suptitle("Roman-empire Learned Representations (t-SNE, sampled 4,000 nodes)", fontweight="bold")
-    fig.savefig(PLOTS / "roman_embedding_tsne.png", dpi=180)
-    plt.close(fig)
-
-    # 2) Misclassification overlay t-SNE (Milestone 3 Slide 7 example)
-    fig, axes = plt.subplots(1, n, figsize=(5 * n, 5), constrained_layout=True)
-    if n == 1:
-        axes = [axes]
-    test_indices_full = np.where(test_mask_full)[0]
-    for axis, (model_name, proj) in zip(axes, embeddings_2d.items()):
-        m = metrics_map[model_name]
-        full_preds = np.full(data.num_nodes, -1)
-        full_preds[test_indices_full] = m["predictions"]
-        sample_preds = full_preds[sample]
-
-        correct_s = (sample_preds == y_sample) & test_mask_sample
-        wrong_s = (sample_preds != y_sample) & test_mask_sample
-        non_test_s = ~test_mask_sample
-
-        axis.scatter(proj[non_test_s, 0], proj[non_test_s, 1], c="lightgray", s=3, alpha=0.25)
-        axis.scatter(proj[correct_s, 0], proj[correct_s, 1], c=y_sample[correct_s], cmap="tab20", s=8, alpha=0.65)
-        axis.scatter(
-            proj[wrong_s, 0],
-            proj[wrong_s, 1],
-            c="red",
-            marker="x",
-            s=18,
-            linewidths=0.8,
-            alpha=0.85,
-            label=f"Errors ({wrong_s.sum()}/{test_mask_sample.sum()})",
-        )
-        axis.set_title(f"{MODEL_LABELS[model_name]} (Acc: {m['accuracy']:.3f})", fontweight="bold")
-        axis.legend(fontsize=8, loc="upper right")
-        axis.set_xticks([])
-        axis.set_yticks([])
-    fig.suptitle("Roman-empire t-SNE with Misclassified Test Nodes (Red ×)", fontweight="bold")
-    fig.savefig(PLOTS / "roman_tsne_misclassified.png", dpi=180)
-    plt.close(fig)
-
-    # 3) Normalized Confusion Matrices
-    fig, axes = plt.subplots(1, n, figsize=(5.2 * n, 4.8), constrained_layout=True)
-    if n == 1:
-        axes = [axes]
-    for axis, (model_name, m) in zip(axes, metrics_map.items()):
-        cm = m["confusion_matrix"].astype(float)
-        row_sums = np.maximum(cm.sum(axis=1, keepdims=True), 1.0)
-        cm_norm = cm / row_sums
-        sns.heatmap(cm_norm, ax=axis, cmap="YlOrRd", vmin=0, vmax=1, cbar=(axis == axes[-1]))
-        axis.set_title(MODEL_LABELS[model_name], fontweight="bold")
-        axis.set_xlabel("Predicted class")
-        axis.set_ylabel("True class")
-    fig.suptitle("Normalized Confusion Matrices — Roman-empire (18 classes)", fontweight="bold")
-    fig.savefig(PLOTS / "roman_confusion_matrices.png", dpi=180)
-    plt.close(fig)
-
-    # 4) Per-Class F1 comparison
-    fig, ax = plt.subplots(figsize=(14, 5), constrained_layout=True)
-    x = np.arange(data.num_classes)
-    width = 0.8 / n
-    for idx, (model_name, m) in enumerate(metrics_map.items()):
-        label = MODEL_LABELS[model_name]
-        ax.bar(
-            x + idx * width,
-            m["per_class_f1"],
-            width=width,
-            color=PLOT_COLORS[label],
-            label=label,
-            alpha=0.88,
-            edgecolor="white",
-        )
-    ax.set_xlabel("Class ID")
-    ax.set_ylabel("F1-Score")
-    ax.set_title("Per-Class F1 Scores — Roman-empire", fontweight="bold")
-    ax.set_xticks(x + width * (n - 1) / 2)
-    ax.set_xticklabels([f"C{c}" for c in range(data.num_classes)], fontsize=9)
-    ax.set_ylim(0, 1.05)
-    ax.grid(axis="y", alpha=0.25)
-    ax.legend(fontsize=9)
-    fig.savefig(PLOTS / "roman_per_class_f1.png", dpi=180)
-    plt.close(fig)
-
-
-def save_robustness(model_records: dict, data, device: torch.device, cfg: dict, quick: bool, roman_params: dict):
-    """Milestone 3 Analysis 2: Edge dropout, feature noise, and label scarcity on Roman-empire."""
-    robust_models = {k: v for k, v in model_records.items() if k != "random"}
-    rob_cfg = cfg.get("robustness", {})
-    edge_rates = rob_cfg.get("edge_drop_rates", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
-    noise_stds = rob_cfg.get("feature_noise_stds", [0.0, 0.1, 0.3, 0.5, 0.7, 1.0])
-    label_fracs = [0.1, 1.0] if quick else rob_cfg.get("label_fractions", [0.05, 0.1, 0.2, 0.4, 1.0])
-    num_runs = 2 if quick else int(rob_cfg.get("num_perturbation_runs", 5))
-
-    rows = []
-    for model_name, model in robust_models.items():
-        for rate in edge_rates:
-            mean, std = evaluate_with_edge_dropout(model, data, float(rate), device, num_runs=num_runs)
-            rows.append({
-                "model": MODEL_LABELS[model_name],
-                "condition": "edge_dropout",
-                "level": float(rate),
-                "accuracy": float(mean),
-                "std": float(std),
-            })
-        for noise in noise_stds:
-            mean, std = evaluate_with_feature_noise(model, data, float(noise), device, num_runs=num_runs)
-            rows.append({
-                "model": MODEL_LABELS[model_name],
-                "condition": "feature_noise",
-                "level": float(noise),
-                "accuracy": float(mean),
-                "std": float(std),
-            })
-
-    frame = pd.DataFrame(rows)
-    frame.to_csv(TABLES / "roman_robustness.csv", index=False)
-
-    scarcity_rows = []
-    scarcity_epochs = 30 if quick else 300
-    scarcity_patience = 8 if quick else 30
-    for model_name in robust_models:
-        selected = roman_params.get(model_name, {})
-        kwargs = model_kwargs(model_name, cfg, quick, selected)
-        lr = float(selected.get("lr", cfg["models"][model_name].get("lr", 0.005)))
-        wd = float(selected.get("weight_decay", cfg["models"][model_name].get("weight_decay", 5e-4)))
-        for frac in label_fracs:
-            acc, f1 = evaluate_with_label_scarcity(
-                model_name,
-                data,
-                device,
-                train_fraction=float(frac),
-                seed=42,
-                max_epochs=scarcity_epochs,
-                patience=scarcity_patience,
-                lr=lr,
-                weight_decay=wd,
-                **kwargs,
+    for trial, candidate in enumerate(candidates, 1):
+        set_seed(tune_seed)
+        started = time.perf_counter()
+        val_accuracy = float("nan")
+        if model_name == "polynormer":
+            print(
+                f"    tuning trial {trial}/{len(candidates)} starting: {candidate}",
+                flush=True,
             )
-            scarcity_rows.append({
-                "model": MODEL_LABELS[model_name],
-                "label_fraction": float(frac),
-                "accuracy": float(acc),
-                "macro_f1": float(f1),
-            })
-
-    scarcity_df = pd.DataFrame(scarcity_rows)
-    scarcity_df.to_csv(TABLES / "roman_label_scarcity.csv", index=False)
-
-    # Combined robustness degradation summary table
-    summary_rows = []
-    for model_name in robust_models:
-        label = MODEL_LABELS[model_name]
-        e_sub = frame[(frame.model == label) & (frame.condition == "edge_dropout")].sort_values("level")
-        n_sub = frame[(frame.model == label) & (frame.condition == "feature_noise")].sort_values("level")
-        l_sub = scarcity_df[scarcity_df.model == label].sort_values("label_fraction")
-
-        clean_acc = float(e_sub["accuracy"].iloc[0])
-        edge_drop_delta = clean_acc - float(e_sub["accuracy"].iloc[-1])
-        noise_drop_delta = float(n_sub["accuracy"].iloc[0]) - float(n_sub["accuracy"].iloc[-1])
-        label_drop_delta = float(l_sub["accuracy"].iloc[-1]) - float(l_sub["accuracy"].iloc[0])
-        summary_rows.append({
-            "model": label,
-            "clean_accuracy": clean_acc,
-            "edge_drop_50_acc": float(e_sub["accuracy"].iloc[-1]),
-            "edge_degradation": edge_drop_delta,
-            "noise_1_0_acc": float(n_sub["accuracy"].iloc[-1]),
-            "noise_degradation": noise_drop_delta,
-            "min_label_acc": float(l_sub["accuracy"].iloc[0]),
-            "label_degradation": label_drop_delta,
+        if device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(device)
+        try:
+            kwargs = model_kwargs(model_name, cfg, candidate)
+            model = create_model(model_name, data.num_node_features, data.num_classes, **kwargs).to(device)
+            optimizer = torch.optim.Adam(model.parameters(), lr=float(candidate["lr"]),
+                                         weight_decay=float(candidate["weight_decay"]))
+            if model_name == "polynormer":
+                history = train_model_schedule(
+                    model_name, model, data_device, optimizer, cfg, candidate, quick,
+                    patience_override=int(search["patience"]),
+                )
+            else:
+                history = train(model, data_device, optimizer,
+                                max_epochs=int(search["epochs"]),
+                                patience=int(search["patience"]), verbose=False)
+            score = float(history["best_val_macro_f1"])
+            val_accuracy = float(history["best_val_accuracy"])
+            status, error = "ok", ""
+            epochs = history["total_epochs"]
+            if score > best_score:
+                best_config, best_score = dict(candidate), score
+        except (RuntimeError, ValueError, TypeError) as exc:
+            score, status, error, epochs = float("nan"), "failed", str(exc), 0
+        sync_device(device)
+        trial_peak_memory_mb = (
+            torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+            if device.type == "cuda" else 0.0
+        )
+        records.append({
+            "dataset": data.dataset_name, "split": split, "model": MODEL_LABELS[model_name],
+            "model_key": model_name, "trial": trial, "seed": tune_seed,
+            "validation_macro_f1": score,
+            "validation_accuracy_at_selected_checkpoint": val_accuracy,
+            "epochs": epochs,
+            "seconds": time.perf_counter() - started, "status": status,
+            "peak_cuda_memory_mb": trial_peak_memory_mb,
+            "error": error, "config": json.dumps(candidate, sort_keys=True),
         })
-    pd.DataFrame(summary_rows).to_csv(TABLES / "robustness_summary.csv", index=False)
-
-    # 3-panel plot
-    fig, axes = plt.subplots(1, 3, figsize=(17, 5), constrained_layout=True)
-    for condition, axis, title, xlabel in [
-        ("edge_dropout", axes[0], "Edge Dropout", "Fraction of undirected edges removed"),
-        ("feature_noise", axes[1], "Feature Noise", "Gaussian noise std (σ)"),
-    ]:
-        subset = frame[frame.condition == condition]
-        for model_name in robust_models:
-            label = MODEL_LABELS[model_name]
-            group = subset[subset.model == label].sort_values("level")
-            axis.errorbar(
-                group["level"],
-                group["accuracy"],
-                yerr=group["std"],
-                marker="o",
-                capsize=3,
-                linewidth=2,
-                color=PLOT_COLORS[label],
-                label=label,
+        if model_name == "polynormer":
+            print(
+                f"    tuning trial {trial}/{len(candidates)} {status}: "
+                f"val_macro_f1={score:.4f}, epochs={epochs}, "
+                f"seconds={records[-1]['seconds']:.1f}, "
+                f"peak_cuda_mb={trial_peak_memory_mb:.0f}",
+                flush=True,
             )
-        axis.set_title(title, fontweight="bold")
-        axis.set_xlabel(xlabel)
-        axis.set_ylabel("Test Accuracy")
-        axis.set_ylim(0, 1.0)
-        axis.grid(alpha=0.25)
-        axis.legend(fontsize=8)
+        if device.type == "cuda":
+            if "optimizer" in locals():
+                del optimizer
+            if "model" in locals():
+                del model
+            if "history" in locals():
+                del history
+            gc.collect()
+            torch.cuda.empty_cache()
 
-    ax3 = axes[2]
-    for model_name in robust_models:
-        label = MODEL_LABELS[model_name]
-        group = scarcity_df[scarcity_df.model == label].sort_values("label_fraction")
-        ax3.plot(
-            group["label_fraction"] * 100,
-            group["accuracy"],
-            marker="D",
-            linewidth=2,
-            color=PLOT_COLORS[label],
-            label=label,
-        )
-    ax3.set_title("Label Scarcity", fontweight="bold")
-    ax3.set_xlabel("Training Labels Used (%)")
-    ax3.set_ylabel("Test Accuracy")
-    ax3.set_ylim(0, 1.0)
-    ax3.grid(alpha=0.25)
-    ax3.legend(fontsize=8)
+    if best_config is None:
+        raise RuntimeError(f"Every hyperparameter trial failed for {model_name}, split {split}")
+    return best_config, best_score, records
 
-    fig.suptitle("Robustness Analysis on Roman-empire", fontweight="bold")
-    fig.savefig(PLOTS / "roman_robustness.png", dpi=180)
+
+def train_model_schedule(model_name, model, data, optimizer, cfg, selected,
+                         quick, max_epochs=None, patience_override=None):
+    """Train one model, or Polynormer through its local-to-global schedule."""
+    if model_name != "polynormer":
+        epochs = max_epochs or (30 if quick else int(cfg["global"]["max_epochs"]))
+        patience = 8 if quick else int(cfg["global"]["patience"])
+        return train(model, data, optimizer, max_epochs=epochs, patience=patience,
+                     verbose=False)
+
+    local_epochs = int(selected["local_epochs"])
+    global_epochs = int(selected["global_epochs"])
+    if max_epochs is not None:
+        local_epochs = max(1, max_epochs // 2)
+        global_epochs = max(1, max_epochs - local_epochs)
+    patience = patience_override or (3 if quick else int(cfg["global"]["patience"]))
+
+    model.set_global(False)
+    print(f"      Polynormer local phase: up to {local_epochs} epochs", flush=True)
+    local_history = train(model, data, optimizer, max_epochs=local_epochs,
+                          patience=patience, verbose=True)
+    print(
+        f"      local phase complete: {local_history['total_epochs']} epochs, "
+        f"best val Macro-F1={local_history['best_val_macro_f1']:.4f}",
+        flush=True,
+    )
+    model.set_global(True)
+    print(f"      Polynormer global phase: up to {global_epochs} epochs", flush=True)
+    global_history = train(model, data, optimizer, max_epochs=global_epochs,
+                           patience=patience, verbose=True)
+    print(
+        f"      global phase complete: {global_history['total_epochs']} epochs, "
+        f"best val Macro-F1={global_history['best_val_macro_f1']:.4f}",
+        flush=True,
+    )
+
+    def join(key):
+        return local_history[key] + global_history[key]
+
+    history = {
+        "train_loss": join("train_loss"), "train_acc": join("train_acc"),
+        "val_acc": join("val_acc"), "val_macro_f1": join("val_macro_f1"),
+        "val_loss": join("val_loss"), "epoch_seconds": join("epoch_seconds"),
+        "train_epoch_seconds": join("train_epoch_seconds"),
+        "validation_seconds": join("validation_seconds"),
+        "total_epochs": local_history["total_epochs"] + global_history["total_epochs"],
+        "best_epoch": local_history["total_epochs"] + global_history["best_epoch"],
+        "best_val_acc": global_history["best_val_acc"],
+        "best_val_accuracy": global_history["best_val_accuracy"],
+        "best_val_macro_f1": global_history["best_val_macro_f1"],
+        "best_val_metric": global_history["best_val_metric"],
+        "selection_metric": global_history["selection_metric"],
+        "training_time": local_history["training_time"] + global_history["training_time"],
+    }
+    history["mean_epoch_seconds"] = float(sum(history["epoch_seconds"]) / len(history["epoch_seconds"]))
+    history["mean_train_epoch_seconds"] = float(sum(history["train_epoch_seconds"]) / len(history["train_epoch_seconds"]))
+    history["mean_validation_seconds"] = float(sum(history["validation_seconds"]) / len(history["validation_seconds"]))
+    return history
+
+
+@torch.no_grad()
+def measure_inference(model, data, device, repeats=30):
+    """Measure warmed-up full-graph latency distribution, excluding data transfer."""
+    model.eval()
+    for _ in range(3):
+        model(data.x, data.edge_index)
+    sync_device(device)
+    durations = []
+    for _ in range(repeats):
+        started = time.perf_counter()
+        model(data.x, data.edge_index)
+        sync_device(device)
+        durations.append(time.perf_counter() - started)
+    mean_seconds = sum(durations) / len(durations)
+    sorted_durations = sorted(durations)
+    p50_seconds = sorted_durations[len(sorted_durations) // 2]
+    p95_index = min(len(sorted_durations) - 1, int(0.95 * (len(sorted_durations) - 1)))
+    p95_seconds = sorted_durations[p95_index]
+    return mean_seconds, p50_seconds, p95_seconds, data.num_nodes / mean_seconds if mean_seconds > 0 else float("inf")
+
+
+def train_one(model_name, data, device, cfg, selected, split, seed, quick,
+              total_splits, total_seeds, max_epochs=None, search_details=None):
+    set_seed(seed)
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    params = model_kwargs(model_name, cfg, selected)
+    model = create_model(model_name, data.num_node_features, data.num_classes, **params).to(device)
+    data_device = data.to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=float(selected["lr"]),
+                                 weight_decay=float(selected["weight_decay"]))
+    sync_device(device)
+    started = time.perf_counter()
+    history = train_model_schedule(
+        model_name, model, data_device, optimizer, cfg, selected, quick, max_epochs,
+    )
+    sync_device(device)
+    fit_seconds = time.perf_counter() - started
+
+    inference_seconds, inference_p50, inference_p95, nodes_per_second = measure_inference(model, data_device, device)
+    metrics = compute_all_metrics(model, data_device, data_device.test_mask)
+    total_params, trainable_params = count_parameters(model)
+    peak_memory_mb = (torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+                      if device.type == "cuda" else 0.0)
+
+    checkpoint_path = MODELS / model_name / f"split_{split}" / f"seed_{seed}.pt"
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({
+        "model_state": model.state_dict(), "model_name": model_name,
+        "dataset": data.dataset_name, "split": split, "seed": seed,
+        "model_kwargs": params, "selected_config": selected,
+        "best_val_accuracy": history["best_val_acc"], "best_epoch": history["best_epoch"],
+        "best_val_macro_f1": history["best_val_macro_f1"],
+        "selection_metric": history["selection_metric"],
+    }, checkpoint_path)
+    checkpoint_size_mb = checkpoint_path.stat().st_size / (1024 ** 2)
+    parameter_memory_mb = sum(parameter.numel() * parameter.element_size()
+                              for parameter in model.parameters()) / (1024 ** 2)
+
+    row = {
+        "dataset": data.dataset_name, "model": MODEL_LABELS[model_name],
+        "model_key": model_name, "split": split, "seed": seed,
+        "accuracy": metrics["accuracy"], "macro_f1": metrics["macro_f1"],
+        "best_val_accuracy": history["best_val_accuracy"],
+        "best_val_macro_f1": history["best_val_macro_f1"],
+        "checkpoint_selection_metric": history["selection_metric"],
+        "best_epoch": history["best_epoch"],
+        "epochs": history["total_epochs"], "fit_seconds": fit_seconds,
+        "mean_epoch_seconds": history["mean_epoch_seconds"],
+        "mean_train_epoch_seconds": history["mean_train_epoch_seconds"],
+        "mean_validation_seconds": history["mean_validation_seconds"],
+        "time_to_best_epoch_seconds": sum(history["epoch_seconds"][:history["best_epoch"]]),
+        "inference_seconds_per_full_graph": inference_seconds,
+        "inference_p50_seconds": inference_p50,
+        "inference_p95_seconds": inference_p95,
+        "inference_nodes_per_second": nodes_per_second,
+        "training_label_nodes_per_second": int(data.train_mask.sum().item()) / history["mean_train_epoch_seconds"],
+        "parameters": total_params, "trainable_parameters": trainable_params,
+        "parameter_memory_mb": parameter_memory_mb,
+        "checkpoint_size_mb": checkpoint_size_mb,
+        "peak_cuda_memory_mb": peak_memory_mb, "num_runs_per_config": 1,
+        "num_seeds": 1, "batch_mode": cfg["global"].get("batch_mode", "full_batch"),
+        "run_id": f"split{split}_seed{seed}", "configured_splits": total_splits,
+        "configured_seeds": total_seeds, "runs_per_model": total_splits * total_seeds,
+        "num_nodes": data.num_nodes, "num_edges": data.num_edges,
+        "num_features": data.num_node_features, "num_classes": data.num_classes,
+        "train_nodes": int(data.train_mask.sum().item()),
+        "validation_nodes": int(data.val_mask.sum().item()),
+        "test_nodes": int(data.test_mask.sum().item()), "inference_repeats": 30,
+        "tuning_trials": int((search_details or {}).get("trials_run", 0)),
+        "tuning_seconds_total": float((search_details or {}).get("tuning_seconds_total", 0.0)),
+        "fanout": "not_applicable_full_batch",
+        "checkpoint": str(checkpoint_path.relative_to(ROOT)),
+        "selected_config": json.dumps(selected, sort_keys=True),
+        "search_details": json.dumps(search_details or {}, sort_keys=True),
+    }
+    epoch_rows = [{
+        "dataset": data.dataset_name, "model": MODEL_LABELS[model_name],
+        "model_key": model_name, "split": split, "seed": seed,
+        "epoch": epoch, "train_loss": history["train_loss"][i],
+        "train_accuracy": history["train_acc"][i], "validation_loss": history["val_loss"][i],
+        "validation_accuracy": history["val_acc"][i],
+        "validation_macro_f1": history["val_macro_f1"][i],
+        "train_seconds": history["train_epoch_seconds"][i],
+        "validation_seconds": history["validation_seconds"][i],
+        "epoch_seconds": history["epoch_seconds"][i],
+    } for i, epoch in enumerate(range(1, history["total_epochs"] + 1))]
+    return row, epoch_rows
+
+
+def save_summary(per_run, suffix=""):
+    summary = per_run.groupby(["dataset", "model", "model_key"], as_index=False).agg(
+        runs=("seed", "count"), splits=("split", "nunique"), seeds=("seed", "nunique"),
+        accuracy_mean=("accuracy", "mean"), accuracy_std=("accuracy", "std"),
+        macro_f1_mean=("macro_f1", "mean"), macro_f1_std=("macro_f1", "std"),
+        validation_accuracy_mean=("best_val_accuracy", "mean"),
+        validation_macro_f1_mean=("best_val_macro_f1", "mean"),
+        fit_seconds_mean=("fit_seconds", "mean"), fit_seconds_std=("fit_seconds", "std"),
+        seconds_per_epoch_mean=("mean_epoch_seconds", "mean"),
+        train_epoch_seconds_mean=("mean_train_epoch_seconds", "mean"),
+        validation_seconds_mean=("mean_validation_seconds", "mean"),
+        time_to_best_epoch_seconds_mean=("time_to_best_epoch_seconds", "mean"),
+        inference_seconds_mean=("inference_seconds_per_full_graph", "mean"),
+        inference_p50_seconds_mean=("inference_p50_seconds", "mean"),
+        inference_p95_seconds_mean=("inference_p95_seconds", "mean"),
+        inference_nodes_per_second_mean=("inference_nodes_per_second", "mean"),
+        training_label_nodes_per_second_mean=("training_label_nodes_per_second", "mean"),
+        tuning_seconds_mean=("tuning_seconds_total", "mean"),
+        parameters=("parameters", "first"), peak_cuda_memory_mb_max=("peak_cuda_memory_mb", "max"),
+        parameter_memory_mb=("parameter_memory_mb", "first"),
+        checkpoint_size_mb_mean=("checkpoint_size_mb", "mean"),
+    ).fillna(0.0)
+    summary.to_csv(TABLES / f"benchmark_summary{suffix}.csv", index=False)
+    return summary
+
+
+def save_plot(summary, suffix=""):
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), constrained_layout=True)
+    for axis, mean, std, title in (
+        (axes[0], "accuracy_mean", "accuracy_std", "Test accuracy"),
+        (axes[1], "macro_f1_mean", "macro_f1_std", "Test macro-F1"),
+    ):
+        axis.bar(summary["model"], summary[mean], yerr=summary[std], capsize=4,
+                 color=["#2a9d8f", "#1b4965", "#e76f51"])
+        axis.set_ylim(0, 1)
+        axis.set_ylabel("Score")
+        axis.set_title(title)
+        axis.grid(axis="y", alpha=0.25)
+        axis.tick_params(axis="x", rotation=15)
+    fig.savefig(PLOTS / f"wikics_benchmark{suffix}.png", dpi=180)
     plt.close(fig)
-
-
-def write_latex(summary: pd.DataFrame, quick: bool):
-    ordered = summary.copy()
-    ordered["acc_fmt"] = ordered.apply(lambda r: f"{r['accuracy']:.3f} $\\pm$ {r['accuracy_std']:.3f}", axis=1)
-    ordered["f1_fmt"] = ordered.apply(lambda r: f"{r['macro_f1']:.3f} $\\pm$ {r['macro_f1_std']:.3f}", axis=1)
-    table = ordered.sort_values(["dataset", "model"])[["dataset", "model", "acc_fmt", "f1_fmt"]]
-    rows = "\n".join(" & ".join(map(str, row)) + " \\\\" for row in table.itertuples(index=False, name=None))
-    mode_note = "Quick pipeline validation run (1 seed, 30 epochs)." if quick else "Full 5-seed benchmark with validation-selected hyperparameters."
-
-    tex = r"""\documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
-\usepackage{booktabs}
-\usepackage{graphicx}
-\usepackage{hyperref}
-\title{Across the Homophily Spectrum: A Controlled Study of GNNs on Node Classification}
-\author{Sushmit Biswas, Anurag Rao, Yashwant Reddy, Bhavesh Mallepeddi}
-\date{November 2026}
-\begin{document}
-\maketitle
-\begin{abstract}
-This report studies node classification across Amazon Computers, WikiCS, and Roman-empire. The datasets move from high-homophily co-purchase and medium-homophily hyperlink graphs to a strongly heterophilic word-relationship graph. GATv2 (dynamic attention), GraphSAGE (mean neighborhood aggregation with ego skip connection), and H2GCN (ego/neighbor separation and 2-hop concatenation) are evaluated alongside MLP (feature-only) and Random (floor) baselines. All models use identical task definitions and validation-selected checkpoints.
-\end{abstract}
-\section{Research Question}
-Do GNN inductive biases transfer across graphs with different homophily, or does the best architecture depend on whether neighboring labels agree? In particular, does an architecture explicitly designed for heterophily (H2GCN) or ego-separated aggregation (GraphSAGE) outperform attention-based message passing (GATv2) on low-homophily graphs?
-\section{Datasets and Task}
-We perform semi-supervised node classification. Amazon Computers nodes are products and edges indicate co-purchase relationships (60/20/20 stratified split). WikiCS nodes are computer-science articles and edges represent hyperlinks (official split 0). Roman-empire nodes are words and edges encode word adjacency and syntactic dependency links (official split 0).
-\section{Method}
-Hyperparameters (learning rate, weight decay, dropout, and hidden width) are selected per model-dataset pair using validation accuracy only; the test split is never used for model selection. """ + mode_note + r"""
-\section{Results}
-\begin{table}[h]
-\centering
-\caption{Validation-selected test results (mean $\pm$ std) for every model-dataset pair.}
-\begin{tabular}{llll}
-\toprule
-Dataset & Model & Accuracy & Macro-F1 \\
-\midrule
-""" + rows + r"""
-\bottomrule
-\end{tabular}
-\end{table}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/benchmark_comparison.png}
-\caption{Accuracy and Macro-F1 across all model-dataset pairs.}
-\end{figure}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/training_curves.png}
-\caption{Training and validation accuracy curves (seed 42).}
-\end{figure}
-\section{Roman-empire Analyses}
-Roman-empire is the largest dataset by node count (22,662 nodes). We run two analyses across the trainable models (GATv2, GraphSAGE, H2GCN, MLP): representation visualization (t-SNE, misclassification overlay, confusion matrices, and per-class F1) and robustness (undirected edge dropout, Gaussian feature noise, and training label scarcity).
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/roman_embedding_tsne.png}
-\caption{Sampled t-SNE view of penultimate representations on Roman-empire.}
-\end{figure}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/roman_tsne_misclassified.png}
-\caption{t-SNE with misclassified test nodes highlighted in red on Roman-empire.}
-\end{figure}
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.95\linewidth]{results/plots/roman_robustness.png}
-\caption{Robustness curves (edge dropout, feature noise, label scarcity) on Roman-empire.}
-\end{figure}
-\section{Conclusion}
-The project tests a structural hypothesis across the homophily spectrum. Interpreting accuracy alongside the MLP baseline, t-SNE structure, and perturbation curves clarifies when graph edges help versus hurt node classification.
-\end{document}
-"""
-    (ROOT / "report.tex").write_text(tex, encoding="utf-8")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run Project-2026 GNN Benchmark & Milestone 3 Analyses")
-    parser.add_argument("--quick", action="store_true", help="Fast 1-seed validation run (safe on CPU).")
-    parser.add_argument("--skip-tuning", action="store_true", help="Skip grid search and use defaults in hyperparams.yaml.")
-    parser.add_argument("--seeds", type=int, nargs="*", default=None, help="Override random seeds.")
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default=None, help="Compute device.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--quick", action="store_true", help="Use a tiny tuning/run budget for pipeline checks.")
+    parser.add_argument("--model", choices=("all", *MODEL_NAMES), default="all",
+                        help="Run one GNN or all three (default: all).")
+    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Override training seeds.")
+    parser.add_argument("--splits", type=int, nargs="+", default=None, help="Official WikiCS split indices (0-19).")
+    parser.add_argument("--tune-trials", type=int, default=None, help="Sampled validation trials per model/split.")
+    parser.add_argument("--max-epochs", type=int, default=None, help="Override final-fit epoch ceiling.")
+    parser.add_argument("--skip-tuning", action="store_true", help="Use configured defaults; for debugging only.")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default=None)
     args = parser.parse_args()
 
     cfg = load_config()
-    seeds = args.seeds if args.seeds else ([42] if args.quick else cfg["global"]["seeds"])
-    device = resolve_device(args.device, cfg)
-
-    for directory in [TABLES, PLOTS, MODELS]:
+    selected_models = MODEL_NAMES if args.model == "all" else (args.model,)
+    suffix = "" if args.model == "all" else f"_{args.model}"
+    per_run_path = TABLES / f"benchmark_per_seed{suffix}.csv"
+    tuning_path = TABLES / f"tuning_trials{suffix}.csv"
+    history_path = TABLES / f"training_history{suffix}.csv"
+    seeds = args.seeds if args.seeds is not None else ([42] if args.quick else cfg["global"]["seeds"])
+    splits = args.splits if args.splits is not None else ([0] if args.quick else cfg["global"]["splits"])
+    if not seeds or not splits or any(split < 0 or split > 19 for split in splits):
+        parser.error("provide at least one seed and valid WikiCS split indices from 0 to 19")
+    if args.tune_trials is not None and args.tune_trials < 1:
+        parser.error("--tune-trials must be at least 1")
+    if args.max_epochs is not None and args.max_epochs < 1:
+        parser.error("--max-epochs must be at least 1")
+    if len(set(splits)) != len(splits):
+        parser.error("split indices must be unique")
+    device_name = args.device or cfg["global"].get("device", "auto")
+    device = torch.device("cuda" if device_name == "cuda" or (device_name == "auto" and torch.cuda.is_available()) else "cpu")
+    if device.type == "cuda" and not torch.cuda.is_available():
+        parser.error("CUDA was requested but is not available")
+    for directory in (TABLES, PLOTS, MODELS):
         directory.mkdir(parents=True, exist_ok=True)
+    # Start clean; completed rows are then persisted continuously during this invocation.
+    for path in (per_run_path, tuning_path, history_path):
+        if path.exists():
+            path.unlink()
 
-    rows = []
-    tuning_rows = []
-    best_params = {}
-    first_seed_histories = {}
-    roman_models = {}
-    roman_data = None
-    roman_params = {}
-
-    for dataset_name in DATASET_ORDER:
-        data = load_dataset(dataset_name, root=str(ROOT / "data"))
-        best_params[dataset_name] = {}
-        first_seed_histories[data.dataset_name] = {}
-        print(f"\n=== Dataset: {data.dataset_name} ({data.num_nodes} nodes, {data.num_edges} edges) ===")
-
-        for model_name in get_all_model_names():
-            selected, trials = tune_pair(model_name, data, device, cfg, args.quick, skip_tuning=args.skip_tuning)
-            best_params[dataset_name][model_name] = selected
-            tuning_rows.extend(trials)
-            if dataset_name == "roman-empire":
-                roman_params[model_name] = selected
-
+    run_started = time.perf_counter()
+    run_started_utc = datetime.now(timezone.utc).isoformat()
+    tuning_rows, run_rows, epoch_rows, selections = [], [], [], {}
+    for split in splits:
+        data = load_dataset("wikics", root=str(ROOT / "data"), split_index=split)
+        print(f"\nWikiCS split {split}: {data.num_nodes:,} nodes, {data.num_edges:,} directed edge entries; device={device}")
+        for model_name in selected_models:
+            if args.skip_tuning:
+                selected = {k: v for k, v in cfg["models"][model_name].items()
+                            if k not in ("lr", "weight_decay")}
+                selected["lr"] = float(cfg["models"][model_name].get("lr", 0.005))
+                selected["weight_decay"] = float(cfg["models"][model_name].get("weight_decay", 5e-4))
+                val_score, trial_rows = None, []
+            else:
+                mode = "quick" if args.quick else "full"
+                trial_count = args.tune_trials or int(cfg["tuning"][mode]["trials"])
+                selected, val_score, trial_rows = tune_pair(
+                    model_name, data, device, cfg, split, args.quick, trial_count,
+                )
+            tuning_rows.extend(trial_rows)
+            append_csv_rows(tuning_path, trial_rows)
+            search_info = describe_search(model_name, cfg, args.quick, selected, len(trial_rows))
+            search_info["tuning_seconds_total"] = sum(row["seconds"] for row in trial_rows)
+            selections[f"{split}:{model_name}"] = {
+                "selected_config": selected, "best_validation_macro_f1": val_score,
+                "search_details": search_info,
+                "trials": len(trial_rows),
+            }
+            score_display = f"{val_score:.4f}" if val_score is not None else "not tuned"
+            print(f"  {MODEL_LABELS[model_name]} selected val macro-F1={score_display}; {selected}")
             for seed in seeds:
-                result, model, data_device, history = train_one(
-                    model_name, data, device, cfg, seed, args.quick, selected
-                )
-                rows.append(result)
-                if seed == seeds[0] and history is not None:
-                    first_seed_histories[data.dataset_name][model_name] = history
-                if dataset_name == "roman-empire" and seed == seeds[0]:
-                    roman_models[model_name] = model
-                    roman_data = data_device
-                print(
-                    f"  {result['dataset']} | {result['model']:10s} | seed={seed} | "
-                    f"acc={result['accuracy']:.4f} | f1={result['macro_f1']:.4f} | {result['seconds']:.1f}s"
-                )
+                result, epochs = train_one(model_name, data, device, cfg, selected,
+                                          split, seed, args.quick, len(splits), len(seeds),
+                                          args.max_epochs, search_info)
+                run_rows.append(result)
+                epoch_rows.extend(epochs)
+                append_csv_rows(per_run_path, [result])
+                append_csv_rows(history_path, epochs)
+                print(f"    seed={seed}: test macro-F1={result['macro_f1']:.4f} acc={result['accuracy']:.4f}; "
+                      f"fit={result['fit_seconds']:.1f}s, infer={result['inference_seconds_per_full_graph']:.4f}s")
 
-    raw = pd.DataFrame(rows)
-    raw.to_csv(TABLES / "benchmark_per_seed.csv", index=False)
-
-    summary = (
-        raw.groupby(["dataset", "model"], as_index=False)
-        .agg(
-            accuracy=("accuracy", "mean"),
-            accuracy_std=("accuracy", "std"),
-            macro_f1=("macro_f1", "mean"),
-            macro_f1_std=("macro_f1", "std"),
-            best_val_accuracy=("best_val_accuracy", "mean"),
-            seconds=("seconds", "mean"),
-            parameters=("parameters", "first"),
-        )
-        .fillna(0.0)
-    )
-    summary.to_csv(TABLES / "benchmark_summary.csv", index=False)
-
-    if tuning_rows:
-        pd.DataFrame(tuning_rows).to_csv(TABLES / "tuning_results.csv", index=False)
-    (RESULTS / "best_params.json").write_text(json.dumps(best_params, indent=2), encoding="utf-8")
-
-    save_benchmark_plot(summary)
-    save_training_curves(first_seed_histories)
-
-    if roman_data is not None:
-        save_visualisation(roman_models, roman_data, cfg)
-        save_robustness(roman_models, roman_data, device, cfg, args.quick, roman_params)
-
+    per_run = pd.DataFrame(run_rows)
+    summary = save_summary(per_run, suffix)
+    save_plot(summary, suffix)
     manifest = {
-        "quick": args.quick,
-        "skip_tuning": args.skip_tuning,
-        "seeds": seeds,
-        "device": str(device),
-        "datasets": DATASET_ORDER,
-        "models": get_all_model_names(),
-        "validation_tuning": best_params,
+        "dataset": "WikiCS", "quick": args.quick, "device": str(device),
+        "started_utc": run_started_utc,
+        "total_wall_seconds": time.perf_counter() - run_started,
+        "python_version": sys.version,
+        "platform": platform.platform(), "hostname": socket.gethostname(),
+        "torch_version": torch.__version__, "torch_geometric_version": torch_geometric.__version__,
+        "cuda_version": torch.version.cuda,
+        "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "splits": splits, "seeds": seeds, "num_final_runs": len(run_rows),
+        "final_max_epochs": args.max_epochs or (30 if args.quick else int(cfg["global"]["max_epochs"])),
+        "final_patience": 8 if args.quick else int(cfg["global"]["patience"]),
+        "tuning_trials_per_model_split": 0 if args.skip_tuning else (
+            args.tune_trials or int(cfg["tuning"]["quick" if args.quick else "full"]["trials"])
+        ),
+        "tuning_max_epochs": int(cfg["tuning"]["quick" if args.quick else "full"]["epochs"]),
+        "tuning_patience": int(cfg["tuning"]["quick" if args.quick else "full"]["patience"]),
+        "models": list(selected_models), "model_selection": args.model,
+        "batch_mode": "full_batch",
+        "fanout": "not used: full-batch transductive training; all 1-hop neighbors are aggregated",
+        "primary_metric": "macro_f1",
+        "tuning_metric": "validation macro_f1",
+        "reported_metrics": ["macro_f1", "accuracy"],
+        "test_used_for_selection": False,
+        "validation_tuning": selections,
     }
-    (TABLES / "experiment_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    write_latex(summary, args.quick)
-    print(f"\nDone! Saved {len(raw)} runs, plots, CSV tables, and report.tex.")
+    (TABLES / f"experiment_manifest{suffix}.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    print(f"\nSaved {len(run_rows)} final runs, {len(tuning_rows)} tuning trials, and {len(epoch_rows)} epoch records.")
+    print(f"Summary: {TABLES / f'benchmark_summary{suffix}.csv'}")
 
 
 if __name__ == "__main__":

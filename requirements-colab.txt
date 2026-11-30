@@ -1,0 +1,10 @@
+# Use Colab's preinstalled PyTorch build (especially when using a GPU runtime).
+# Install the remaining pure-Python/core project dependencies with this file.
+torch-geometric>=2.5.0
+scikit-learn>=1.3.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+pandas>=2.0.0
+numpy>=1.24.0
+pyyaml>=6.0
+tqdm>=4.65.0

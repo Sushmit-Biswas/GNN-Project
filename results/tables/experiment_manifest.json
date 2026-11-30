@@ -5,9 +5,7 @@
   ],
   "device": "cpu",
   "datasets": [
-    "amazon-computers",
-    "wikics",
-    "roman-empire"
+    "wikics"
   ],
   "models": [
     "gatv2",
@@ -17,23 +15,6 @@
     "random"
   ],
   "validation_tuning": {
-    "amazon-computers:gatv2": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "amazon-computers:graphsage": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "amazon-computers:h2gcn": {
-      "lr": 0.005,
-      "dropout": 0.5
-    },
-    "amazon-computers:mlp": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "amazon-computers:random": {},
     "wikics:gatv2": {
       "lr": 0.005,
       "dropout": 0.5
@@ -50,23 +31,6 @@
       "lr": 0.005,
       "dropout": 0.5
     },
-    "wikics:random": {},
-    "roman-empire:gatv2": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "roman-empire:graphsage": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "roman-empire:h2gcn": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "roman-empire:mlp": {
-      "lr": 0.01,
-      "dropout": 0.5
-    },
-    "roman-empire:random": {}
+    "wikics:random": {}
   }
 }
